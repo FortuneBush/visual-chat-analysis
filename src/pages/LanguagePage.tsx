@@ -1,5 +1,6 @@
 import { Heart, Image, MessageSquareQuote, Search, Smile, Type } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { AnimatedNumber } from '../components/motion'
 import { EmptyState, MetricCard, PageIntro, PanelHeading, SplitBar } from '../components/ui'
 import { formatNumber, formatShortDate } from '../lib/format'
 import type { ChatAnalytics, KeywordStat, LanguageAnalytics, MessageType, Profile } from '../types'
@@ -70,9 +71,9 @@ export default function LanguagePage({
 
       <section className="metric-grid" aria-label="语言指标">
         <MetricCard accent="mint" icon={Type} label="平均每条字数" value={`${analytics.avgLength.me} / ${analytics.avgLength.partner}`} context={<><span className="metric-neutral">{names.me} / {names.partner}</span> 的文字消息</>} />
-        <MetricCard accent="coral" icon={Heart} label="情话次数" value={formatNumber(sweetTotal)} context={<>想你 · 爱你 · 喜欢你 · 抱抱</>} />
-        <MetricCard accent="gold" icon={Smile} label="表情包" value={formatNumber(stickerTotal)} context={<>{names.me} {formatNumber(analytics.types.sticker.me)} · {names.partner} {formatNumber(analytics.types.sticker.partner)}</>} />
-        <MetricCard accent="lilac" icon={Image} label="图片 / 语音 / 视频" value={formatNumber(mediaTotal)} context={callTotal ? <>另外还打了 <span className="metric-neutral">{formatNumber(callTotal)}</span> 次电话</> : <>分享生活的瞬间</>} />
+        <MetricCard accent="coral" icon={Heart} label="情话次数" value={<AnimatedNumber value={sweetTotal} />} context={<>想你 · 爱你 · 喜欢你 · 抱抱</>} />
+        <MetricCard accent="gold" icon={Smile} label="表情包" value={<AnimatedNumber value={stickerTotal} />} context={<>{names.me} {formatNumber(analytics.types.sticker.me)} · {names.partner} {formatNumber(analytics.types.sticker.partner)}</>} />
+        <MetricCard accent="lilac" icon={Image} label="图片 / 语音 / 视频" value={<AnimatedNumber value={mediaTotal} />} context={callTotal ? <>另外还打了 <span className="metric-neutral">{formatNumber(callTotal)}</span> 次电话</> : <>分享生活的瞬间</>} />
       </section>
 
       <section className="panel word-cloud-panel">
@@ -84,14 +85,14 @@ export default function LanguagePage({
         />
         {cloud.length ? (
           <div className="word-cloud">
-            {cloud.map((word) => {
+            {cloud.map((word, index) => {
               const weight = maxCount === minCount ? 0.5 : (word.count - minCount) / (maxCount - minCount)
               return (
                 <button
                   type="button"
                   key={word.word}
                   className={`cloud-word ${wordTone(word)}`}
-                  style={{ fontSize: `${13 + Math.sqrt(weight) * 25}px`, fontWeight: weight > 0.4 ? 780 : 640 }}
+                  style={{ fontSize: `${13 + Math.sqrt(weight) * 25}px`, fontWeight: weight > 0.4 ? 780 : 640, ['--i' as string]: index }}
                   title={`${word.word}：${word.count} 条消息（${names.me} ${word.mine} / ${names.partner} ${word.partner}）`}
                   onClick={() => onSearch(word.word)}
                 >

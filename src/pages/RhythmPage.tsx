@@ -1,5 +1,6 @@
 import { Activity, CalendarRange, Flame, Hourglass, MessagesSquare, Moon, Timer } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { AnimatedNumber } from '../components/motion'
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { CalendarHeatmap, WeekHourHeatmap } from '../components/Heatmaps'
 import { COLORS, EmptyState, MetricCard, PageIntro, PanelHeading, SplitBar, axisTick, tooltipStyle } from '../components/ui'
@@ -46,10 +47,10 @@ export default function RhythmPage({
       />
 
       <section className="metric-grid" aria-label="节奏指标">
-        <MetricCard accent="mint" icon={MessagesSquare} label="对话次数" value={formatNumber(analytics.sessions)} context={<>平均每次 <span className="metric-neutral">{perSession}</span> 条消息</>} />
-        <MetricCard accent="coral" icon={Flame} label="最长连续聊天" value={`${analytics.longestStreak.days} 天`} context={analytics.longestStreak.start ? <>{formatShortDate(analytics.longestStreak.start)} — {formatShortDate(analytics.longestStreak.end)}</> : '暂无'} />
-        <MetricCard accent="gold" icon={Hourglass} label="最长一次沉默" value={`${analytics.longestSilence.days} 天`} context={analytics.longestSilence.days ? <>{formatShortDate(analytics.longestSilence.start)} — {formatShortDate(analytics.longestSilence.end)}</> : '每天都有聊天'} />
-        <MetricCard accent="lilac" icon={Moon} label="凌晨消息" value={formatNumber(analytics.lateNight.me + analytics.lateNight.partner)} context={<>0–5 点 · {names.me} {analytics.lateNight.me} / {names.partner} {analytics.lateNight.partner}</>} />
+        <MetricCard accent="mint" icon={MessagesSquare} label="对话次数" value={<AnimatedNumber value={analytics.sessions} />} context={<>平均每次 <span className="metric-neutral">{perSession}</span> 条消息</>} />
+        <MetricCard accent="coral" icon={Flame} label="最长连续聊天" value={<><AnimatedNumber value={analytics.longestStreak.days} /> 天</>} context={analytics.longestStreak.start ? <>{formatShortDate(analytics.longestStreak.start)} — {formatShortDate(analytics.longestStreak.end)}</> : '暂无'} />
+        <MetricCard accent="gold" icon={Hourglass} label="最长一次沉默" value={<><AnimatedNumber value={analytics.longestSilence.days} /> 天</>} context={analytics.longestSilence.days ? <>{formatShortDate(analytics.longestSilence.start)} — {formatShortDate(analytics.longestSilence.end)}</> : '每天都有聊天'} />
+        <MetricCard accent="lilac" icon={Moon} label="凌晨消息" value={<AnimatedNumber value={analytics.lateNight.me + analytics.lateNight.partner} />} context={<>0–5 点 · {names.me} {analytics.lateNight.me} / {names.partner} {analytics.lateNight.partner}</>} />
       </section>
 
       <section className="panel calendar-panel">

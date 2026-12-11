@@ -40,7 +40,7 @@ export function MetricCard({
   delta?: { value: number; label: string } | null
 }) {
   return (
-    <article className="metric-card">
+    <article className={`metric-card accent-${accent}`}>
       <div className="metric-topline">
         <span className={`metric-icon ${accent}`}>
           <Icon size={17} strokeWidth={2.2} aria-hidden="true" />
@@ -56,6 +56,43 @@ export function MetricCard({
       <div className="metric-value">{value}</div>
       <div className="metric-context">{context}</div>
     </article>
+  )
+}
+
+/** Two-person share ring. The arcs sweep in when the surrounding panel is revealed. */
+export function RingChart({ mine, children }: { mine: number; children: ReactNode }) {
+  const mineShare = Math.min(100, Math.max(0, mine))
+  const gap = mineShare > 0 && mineShare < 100 ? 0.9 : 0
+  return (
+    <div className="ring-chart">
+      <svg viewBox="0 0 168 168" aria-hidden="true">
+        <defs>
+          <linearGradient id="ringMine" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#2f8a7c" />
+            <stop offset="100%" stopColor="#1f6259" />
+          </linearGradient>
+          <linearGradient id="ringPartner" x1="1" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#e89179" />
+            <stop offset="100%" stopColor="#cf6a54" />
+          </linearGradient>
+        </defs>
+        <circle className="ring-track" cx="84" cy="84" r="70" pathLength={100} />
+        <circle
+          className="ring-arc"
+          cx="84" cy="84" r="70" pathLength={100}
+          stroke="url(#ringMine)"
+          style={{ ['--arc' as string]: Math.max(0, mineShare - gap) }}
+        />
+        <circle
+          className="ring-arc"
+          cx="84" cy="84" r="70" pathLength={100}
+          stroke="url(#ringPartner)"
+          strokeDashoffset={-mineShare}
+          style={{ ['--arc' as string]: Math.max(0, 100 - mineShare - gap) }}
+        />
+      </svg>
+      <div className="ring-center">{children}</div>
+    </div>
   )
 }
 

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useMemo } from 'react'
+import { AnimatedNumber } from '../components/motion'
 import { EmptyState, PageIntro } from '../components/ui'
 import { formatLongDate, formatNumber } from '../lib/format'
 import { addDays, daysBetween, toDateString, weekdayLabel } from '../lib/time'
@@ -100,12 +101,12 @@ export default function MomentsPage({
         <div className="summary-card hero">
           <Heart size={18} fill="currentColor" aria-hidden="true" />
           <span>{profile.anniversary ? '在一起' : '认识'}</span>
-          <strong>{formatNumber(profile.anniversary ? togetherDays : knownDays)}<small> 天</small></strong>
+          <strong><AnimatedNumber value={profile.anniversary ? togetherDays : knownDays} /><small> 天</small></strong>
           <em>{profile.anniversary ? `从 ${formatLongDate(profile.anniversary)} 开始` : `从第一条消息 ${formatLongDate(firstDate)} 算起`}</em>
         </div>
         <div className="summary-card">
           <span>档案里的消息</span>
-          <strong>{formatNumber(totalMessages)}<small> 条</small></strong>
+          <strong><AnimatedNumber value={totalMessages} /><small> 条</small></strong>
           <em>平均每天 {knownDays ? formatNumber(totalMessages / knownDays) : 0} 条</em>
         </div>
         <div className="summary-card countdown">

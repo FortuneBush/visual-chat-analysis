@@ -2,6 +2,7 @@ import { Heart } from 'lucide-react'
 import { useEffect } from 'react'
 import { formatLongDate, formatNumber } from '../lib/format'
 import type { Insight } from '../lib/insights'
+import { daysBetween, toDateString } from '../lib/time'
 import type { ChatAnalytics, LanguageAnalytics, Milestone, Profile } from '../types'
 import LanguagePage from './LanguagePage'
 import MomentsPage from './MomentsPage'
@@ -49,6 +50,8 @@ export default function PrintReport({
     return () => window.clearTimeout(timer)
   }, [])
 
+  const togetherStart = profile.anniversary || firstDate
+  const togetherDays = togetherStart ? daysBetween(togetherStart, toDateString(new Date())) + 1 : undefined
   const isPartial = analytics.rangeStart !== firstDate || analytics.rangeEnd !== lastDate
   const rangeCaption = (
     <span className="print-range">分析区间：{formatLongDate(analytics.rangeStart)} — {formatLongDate(analytics.rangeEnd)}</span>
@@ -74,7 +77,7 @@ export default function PrintReport({
       </section>
 
       <section className="print-section">
-        <OverviewPage analytics={analytics} previous={previous} profile={profile} insights={insights} controls={rangeCaption} onOpenReplay={noop} />
+        <OverviewPage analytics={analytics} previous={previous} profile={profile} insights={insights} controls={rangeCaption} togetherDays={togetherDays} onOpenReplay={noop} />
       </section>
       <section className="print-section">
         <RhythmPage analytics={analytics} profile={profile} controls={rangeCaption} onOpenReplay={noop} />

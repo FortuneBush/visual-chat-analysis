@@ -15,9 +15,10 @@ import {
   Upload,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ImportWorkspace from './components/ImportWorkspace'
 import ShareCardDialog from './components/ShareCardDialog'
+import { usePointerGlow, useScrollReveal, useScrolled } from './components/motion'
 import { demoProfile, getDemoMessages } from './data/demo'
 import {
   buildAnalytics,
@@ -44,7 +45,7 @@ import MomentsPage from './pages/MomentsPage'
 import PrintReport from './pages/PrintReport'
 import RhythmPage from './pages/RhythmPage'
 import SettingsPage from './pages/SettingsPage'
-import type { ChatImportResult, ChatMessage, Profile, Speaker } from './types'
+import type { ChatImportResult, ChatMessage, LanguageAnalytics, Profile, Speaker } from './types'
 
 export type AppView = 'overview' | 'rhythm' | 'language' | 'moments' | 'replay' | 'import' | 'settings' | 'print'
 
@@ -150,7 +151,24 @@ function App() {
   }, [messages, range, window_])
   // word segmentation is the slowest step, so only run it when a page needs it
   const needsLanguage = view === 'language' || view === 'print' || shareOpen
-  const language = useMemo(() => (needsLanguage ? buildLanguage(filtered) : null), [needsLanguage, filtered])
+  // It blocks for a couple of seconds on large archives, so let the loading state paint first.
+  const [languageResult, setLanguageResult] = useState<{ source: ChatMessage[]; value: LanguageAnalytics } | null>(null)
+  const language = languageResult?.source === filtered ? languageResult.value : null
+  useEffect(() => {
+    if (!needsLanguage || languageResult?.source === filtered) return
+    let cancelled = false
+    let second = 0
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(() => {
+        if (!cancelled) setLanguageResult({ source: filtered, value: buildLanguage(filtered) })
+      })
+    })
+    return () => {
+      cancelled = true
+      cancelAnimationFrame(first)
+      cancelAnimationFrame(second)
+    }
+  }, [needsLanguage, filtered, languageResult])
   const milestones = useMemo(() => {
     if (view !== 'moments' && view !== 'print') return []
     return buildMilestones(messages, buildAnalytics(messages, resolveRange(messages, 'all', { start: '', end: '' })), profile)
@@ -382,7 +400,7 @@ function App() {
             onSearch={(query) => openReplay({ query })}
             onOpenReplay={openReplay}
           />
-        ) : null
+        ) : <LanguageSkeleton count={filtered.length} />
       case 'moments':
         return (
           <MomentsPage
@@ -437,11 +455,17 @@ function App() {
             profile={profile}
             insights={insights}
             controls={rangeControls}
+            togetherDays={togetherDays}
             onOpenReplay={openReplay}
           />
         )
     }
   }
+
+  const mainRef = useRef<HTMLElement>(null)
+  const scrolled = useScrolled()
+  useScrollReveal(mainRef, view !== 'print')
+  usePointerGlow(view !== 'print')
 
   return (
     <div className={`app-shell ${view === 'print' ? 'print-mode' : ''} ${snapshot ? 'snapshot-mode' : ''}`}>
@@ -502,8 +526,8 @@ function App() {
         </div>
       </aside>
 
-      <main className="main-content" id="top">
-        <header className="topbar">
+      <main className="main-content" id="top" ref={mainRef}>
+        <header className={`topbar ${scrolled ? 'scrolled' : ''}`}>
           <div className="breadcrumbs">
             <span>关系档案</span>
             <span className="breadcrumb-slash">/</span>
@@ -552,6 +576,23 @@ function App() {
       ) : null}
 
       {toast ? <div className="toast" role="status"><ShieldCheck size={16} /> {toast}</div> : null}
+    </div>
+  )
+}
+
+function LanguageSkeleton({ count }: { count: number }) {
+  return (
+    <div className="page-content language-skeleton" role="status" aria-live="polite">
+      <div className="skeleton-title">
+        <span className="skeleton-spinner" aria-hidden="true" />
+        <div>
+          <strong>正在读你们说过的每一句话…</strong>
+          <span>为 {formatNumber(count)} 条消息做分词和统计，只在本机计算</span>
+        </div>
+      </div>
+      <div className="skeleton-grid four">{[0, 1, 2, 3].map((item) => <div key={item} className="skeleton-block" style={{ height: 132 }} />)}</div>
+      <div className="skeleton-block" style={{ height: 240 }} />
+      <div className="skeleton-grid two">{[0, 1].map((item) => <div key={item} className="skeleton-block" style={{ height: 320 }} />)}</div>
     </div>
   )
 }

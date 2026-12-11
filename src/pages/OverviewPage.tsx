@@ -14,7 +14,9 @@ import {
 } from 'lucide-react'
 import { useMemo, useState, type ReactNode } from 'react'
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { COLORS, EmptyState, MetricCard, PageIntro, PanelHeading, Segmented, SplitBar, axisTick, tooltipStyle } from '../components/ui'
+import HeroBanner from '../components/HeroBanner'
+import { AnimatedNumber } from '../components/motion'
+import { COLORS, EmptyState, MetricCard, PanelHeading, RingChart, Segmented, SplitBar, axisTick, tooltipStyle } from '../components/ui'
 import { aggregateTrend, suggestGranularity, type Granularity } from '../lib/analytics'
 import { formatDelta, formatMinutes, formatNumber, formatShortDate } from '../lib/format'
 import type { Insight } from '../lib/insights'
@@ -31,6 +33,7 @@ export default function OverviewPage({
   profile,
   insights,
   controls,
+  togetherDays,
   onOpenReplay,
 }: {
   analytics: ChatAnalytics
@@ -38,6 +41,8 @@ export default function OverviewPage({
   profile: Profile
   insights: Insight[]
   controls: ReactNode
+  /** Days since the anniversary (or the first message); shown in the banner. */
+  togetherDays?: number
   onOpenReplay: (target: { messageId?: string; date?: string }) => void
 }) {
   const { myName, partnerName } = profile
@@ -47,20 +52,18 @@ export default function OverviewPage({
   const trend = useMemo(() => aggregateTrend(analytics.daily, effectiveGranularity), [analytics.daily, effectiveGranularity])
   const rangeText = analytics.rangeStart ? `${formatShortDate(analytics.rangeStart)} — ${formatShortDate(analytics.rangeEnd)}` : '暂无日期'
   const { mineRatio, partnerRatio } = analytics
-  const ringStyle = {
-    background: `conic-gradient(${COLORS.teal} 0 ${mineRatio}%, ${COLORS.coral} ${mineRatio}% 100%)`,
-  }
   const starts = analytics.sessionStarters
   const ends = analytics.sessionEnders
   const granularityName = { day: '每天', week: '每周', month: '每月' }[effectiveGranularity]
 
   return (
     <div className="page-content">
-      <PageIntro
-        eyebrow="关系分析工作台"
-        icon={Sparkles}
-        title="把你们的聊天，读成一段关系的节奏。"
-        description="从消息密度、互动平衡到回复速度，看看日常对话里那些被忽略的关系信号。"
+      <HeroBanner
+        profile={profile}
+        daily={analytics.daily}
+        totalMessages={analytics.totalMessages}
+        activeDays={analytics.activeDays}
+        togetherDays={togetherDays}
         controls={controls}
       />
 
@@ -69,7 +72,7 @@ export default function OverviewPage({
           accent="mint"
           icon={MessageCircle}
           label="总消息"
-          value={formatNumber(analytics.totalMessages)}
+          value={<AnimatedNumber value={analytics.totalMessages} />}
           delta={previous ? formatDelta(analytics.totalMessages, previous.total) : null}
           context={<><span className="metric-up">{formatNumber(analytics.activeDays)} 天</span> 有对话 · 共 {formatNumber(analytics.spanDays)} 天</>}
         />
@@ -77,7 +80,7 @@ export default function OverviewPage({
           accent="coral"
           icon={TrendingUp}
           label="活跃日均"
-          value={formatNumber(analytics.averagePerDay)}
+          value={<AnimatedNumber value={analytics.averagePerDay} />}
           delta={previous ? formatDelta(analytics.averagePerDay, previous.averagePerDay) : null}
           context={<>{analytics.peakDay ? <>峰值 <span className="metric-neutral">{formatNumber(analytics.peakDay.total)}</span> 条 · {formatShortDate(analytics.peakDay.date)}</> : '等待数据'}</>}
         />
@@ -167,13 +170,11 @@ export default function OverviewPage({
           {analytics.totalMessages ? (
             <>
               <div className="balance-visual">
-                <div className="balance-ring" style={ringStyle}>
-                  <div className="balance-ring-inner">
-                    <span>消息占比</span>
-                    <strong>{Math.max(mineRatio, partnerRatio)}%</strong>
-                    <small>{mineRatio === partnerRatio ? '刚好一样多' : `${mineRatio > partnerRatio ? myName : partnerName} 略多一些`}</small>
-                  </div>
-                </div>
+                <RingChart mine={mineRatio}>
+                  <span>消息占比</span>
+                  <strong><AnimatedNumber value={Math.max(mineRatio, partnerRatio)} />%</strong>
+                  <small>{mineRatio === partnerRatio ? '刚好一样多' : `${mineRatio > partnerRatio ? myName : partnerName} 略多一些`}</small>
+                </RingChart>
               </div>
               <div className="balance-rows">
                 <BalanceRow icon={<MessageCircle size={13} />} label="消息数量" mine={analytics.mine} partner={analytics.partner} names={[myName, partnerName]} />
@@ -198,6 +199,16 @@ export default function OverviewPage({
             <div className="chart-container hourly-chart" aria-label="按小时统计的消息数量">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={analytics.hourly} margin={{ top: 12, right: 4, left: -20, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="barMine" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#3a9384" />
+                      <stop offset="100%" stopColor="#1f6259" />
+                    </linearGradient>
+                    <linearGradient id="barPartner" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#f0a08a" />
+                      <stop offset="100%" stopColor="#d2705a" />
+                    </linearGradient>
+                  </defs>
                   <CartesianGrid vertical={false} stroke={COLORS.grid} strokeDasharray="3 5" />
                   <XAxis dataKey="hour" axisLine={false} tickLine={false} tick={{ ...axisTick, fontSize: 10 }} interval={2} tickFormatter={(hour: number) => `${hour}时`} />
                   <YAxis axisLine={false} tickLine={false} tick={{ ...axisTick, fontSize: 10 }} width={36} />
@@ -207,8 +218,8 @@ export default function OverviewPage({
                     labelFormatter={(hour) => `${hour}:00 – ${Number(hour) + 1}:00`}
                     formatter={(value, name) => [`${value} 条`, name === 'mine' ? myName : partnerName]}
                   />
-                  <Bar dataKey="mine" stackId="hour" fill={COLORS.teal} maxBarSize={22} />
-                  <Bar dataKey="partner" stackId="hour" fill={COLORS.coral} radius={[4, 4, 0, 0]} maxBarSize={22} />
+                  <Bar dataKey="mine" stackId="hour" fill="url(#barMine)" maxBarSize={22} animationDuration={900} />
+                  <Bar dataKey="partner" stackId="hour" fill="url(#barPartner)" radius={[4, 4, 0, 0]} maxBarSize={22} animationDuration={900} animationBegin={150} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
