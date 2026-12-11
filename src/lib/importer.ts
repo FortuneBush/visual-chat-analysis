@@ -21,6 +21,8 @@ type MessageDraft = {
 type ParseOutput = {
   messages: SourceRecord[]
   diagnostics: ParseDiagnostic[]
+  /** Sender names known to be the chat partner (e.g. from an export's session header). */
+  partnerHints?: string[]
 }
 
 type RecordInput = {
@@ -79,8 +81,22 @@ function roleForSender(sender: string, isMe?: unknown): Speaker | 'unknown' {
   return 'unknown'
 }
 
-export function detectMessageType(content: string, explicitType?: unknown): MessageType {
+/**
+ * WeChat 4.x stores some message types as `(subType << 32) | baseType`
+ * (e.g. 21474836529 for an app message); only the low 32 bits are the base type.
+ */
+function normalizeTypeCode(explicitType: unknown) {
   const code = String(explicitType ?? '').trim().toLowerCase()
+  if (/^\d{10,}$/.test(code)) return String(Number(BigInt(code) & 0xffffffffn))
+  return code
+}
+
+function isSystemTypeCode(explicitType: unknown) {
+  return WECHAT_TYPE_CODES[normalizeTypeCode(explicitType)] === 'system'
+}
+
+export function detectMessageType(content: string, explicitType?: unknown): MessageType {
+  const code = normalizeTypeCode(explicitType)
   if (code) {
     if (WECHAT_TYPE_CODES[code]) return WECHAT_TYPE_CODES[code]
     if (/image|photo|picture|图片/.test(code)) return 'image'
@@ -341,7 +357,7 @@ function parseCsvMessages(text: string): ParseOutput {
     const namedSender = [columns.sender, ...columns.senderFallbacks].map(cell).find(Boolean) ?? ''
     const sender = isMe !== undefined && isTruthyFlag(isMe) ? '我' : namedSender || (isMe !== undefined ? '对方' : '')
     const explicitType = cell(columns.type)
-    if (WECHAT_TYPE_CODES[explicitType] === 'system') return
+    if (isSystemTypeCode(explicitType)) return
     const record = makeSourceRecord(`import-${String(messages.length).padStart(6, '0')}`, {
       stamp,
       sender,
@@ -379,7 +395,18 @@ function parseJsonMessages(text: string): ParseOutput {
     return { messages, diagnostics }
   }
 
-  const container = parsed as { messages?: unknown[]; data?: unknown[]; items?: unknown[]; records?: unknown[] }
+  const container = parsed as {
+    messages?: unknown[]
+    data?: unknown[]
+    items?: unknown[]
+    records?: unknown[]
+    session?: { name?: unknown; username?: unknown }
+  }
+  // JunHaiChatExport-style header: { session: { name, username }, messages: [...] }.
+  // In a one-to-one chat the session username is the partner's account id.
+  const sessionName = typeof container.session?.name === 'string' ? container.session.name.trim() : ''
+  const sessionUsername = typeof container.session?.username === 'string' ? container.session.username.trim() : ''
+  const partnerHints = new Set<string>(sessionName ? [sessionName] : [])
   const records = Array.isArray(parsed)
     ? parsed
     : typeof parsed === 'object' && parsed !== null
@@ -399,10 +426,11 @@ function parseJsonMessages(text: string): ParseOutput {
       ?? parseDateTime(`${pick(value, ['date', 'day']) ?? ''} ${pick(value, ['time']) ?? ''}`.trim())
       ?? parseDateTime(pick(value, ['time']))
     const isMe = pick(value, ['isMe', 'is_me', 'IsSender', 'isSender', 'is_sender', 'isSelf'])
-    const explicitType = pick(value, ['type', 'Type', 'msgType', 'message_type'])
-    if (WECHAT_TYPE_CODES[String(explicitType ?? '')] === 'system') return
+    const explicitType = pick(value, ['type', 'Type', 'msgType', 'message_type', 'local_type', 'localType'])
+    if (isSystemTypeCode(explicitType)) return
     const senderValue = pick(value, ['sender', 'from', 'speaker', 'name', 'author', 'talker', 'Remark', 'NickName', 'nickname'])
     const sender = hasFlag(isMe) && isTruthyFlag(isMe) ? '我' : String(senderValue ?? (hasFlag(isMe) ? '对方' : ''))
+    if (sessionUsername && sender && value.username === sessionUsername) partnerHints.add(sender)
     const recordValue = makeSourceRecord(`import-${String(messages.length).padStart(6, '0')}`, {
       stamp,
       sender,
@@ -416,7 +444,7 @@ function parseJsonMessages(text: string): ParseOutput {
     else addDiagnostic(diagnostics, 'warning', '跳过字段不完整的 JSON 记录。', line)
   })
 
-  return { messages, diagnostics }
+  return { messages, diagnostics, partnerHints: [...partnerHints] }
 }
 
 /* --------------------------------- entry --------------------------------- */
@@ -431,7 +459,16 @@ function detectFormat(text: string, fileName: string): SourceFormat {
   return 'unknown'
 }
 
-function buildParticipants(messages: SourceRecord[]): SourceParticipant[] {
+/** Export tools such as JunHaiChatExport name files `chat_<partner>.csv` (or `chat_<partner>_2.csv` when split). */
+function partnerHintsFromFileName(fileName: string) {
+  const match = fileName.match(/^chat_(.+)\.[a-z0-9]+$/i)
+  if (!match) return []
+  const name = match[1].trim()
+  const unsplit = name.replace(/_\d+$/, '')
+  return unsplit !== name ? [name, unsplit] : [name]
+}
+
+function buildParticipants(messages: SourceRecord[], partnerHints: string[] = []): SourceParticipant[] {
   const bySender = new Map<string, SourceParticipant>()
   messages.forEach((message) => {
     const existing = bySender.get(message.rawSender)
@@ -449,6 +486,12 @@ function buildParticipants(messages: SourceRecord[]): SourceParticipant[] {
     })
   })
   const participants = [...bySender.values()].sort((a, b) => b.messageCount - a.messageCount)
+  const nobodyKnown = participants.every((participant) => participant.suggestedRole === 'unknown')
+  if (nobodyKnown && partnerHints.length) {
+    participants.forEach((participant) => {
+      if (partnerHints.includes(participant.name)) participant.suggestedRole = 'partner'
+    })
+  }
   // In a two-person chat, if one side is known the other one can be inferred.
   if (participants.length === 2) {
     const [a, b] = participants
@@ -471,6 +514,13 @@ export function parseChatFile(text: string, fileName = '粘贴内容.txt'): Chat
   if (!messages.length && !diagnostics.some((diagnostic) => diagnostic.severity === 'error')) {
     addDiagnostic(diagnostics, 'error', '没有识别到聊天消息，请确认每条记录包含日期时间、发送者和消息内容。')
   }
+  const partnerHints = parsed.partnerHints?.length ? parsed.partnerHints : partnerHintsFromFileName(fileName)
+  const participants = buildParticipants(messages, partnerHints)
+  const autoPartner = participants.find((participant) => participant.suggestedRole === 'partner' && partnerHints.includes(participant.name))
+  if (autoPartner && participants.every((participant) => participant.suggestedRole !== 'unknown')) {
+    addDiagnostic(diagnostics, 'info', `已根据导出文件的会话信息自动识别对方为「${autoPartner.name}」，可在下方调整。`)
+  }
+
   const skippedRows = diagnostics.filter((diagnostic) => diagnostic.severity === 'warning').length
   if (messages.length && skippedRows) {
     addDiagnostic(diagnostics, 'info', `已从源文件中提取 ${messages.length.toLocaleString('zh-CN')} 条消息，其余行已进入诊断列表。`)
@@ -490,7 +540,7 @@ export function parseChatFile(text: string, fileName = '粘贴内容.txt'): Chat
     detectedRows: messages.length,
     skippedRows,
     messages,
-    participants: buildParticipants(messages),
+    participants,
     diagnostics,
     status,
   }

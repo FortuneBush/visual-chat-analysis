@@ -101,6 +101,7 @@ export default function ImportWorkspace({
   const supportedFormats = [
     { title: '微信文本', detail: '「2025-02-14 20:31:02 昵称」+ 下一行内容，或「昵称: 内容」同一行' },
     { title: '备份工具 CSV', detail: '含 StrTime / CreateTime、IsSender、StrContent、Type 等列（如留痕、WeChatMsg 导出）' },
+    { title: 'JunHaiChatExport', detail: '导出的 chat_昵称.csv 或 .json 可直接拖入，自动识别对方身份并过滤系统消息' },
     { title: 'JSON', detail: '消息数组，字段如 timestamp / sender / content / isMe / type' },
   ]
 
