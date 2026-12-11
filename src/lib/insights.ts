@@ -64,7 +64,9 @@ export function buildInsights(analytics: ChatAnalytics, profile: Profile, previo
       id: 'streak',
       tone: 'mint',
       title: `最长连续聊了 ${analytics.longestStreak.days} 天`,
-      body: `这段时间有 ${analytics.activeDays} / ${analytics.spanDays} 天都在聊天，几乎没有断档。`,
+      body: analytics.activeDays / Math.max(1, analytics.spanDays) >= 0.85
+        ? `这段时间有 ${analytics.activeDays} / ${analytics.spanDays} 天都在聊天，几乎没有断档。`
+        : `从 ${analytics.longestStreak.start} 到 ${analytics.longestStreak.end} 每天都有对话；整段区间里 ${analytics.activeDays} / ${analytics.spanDays} 天有聊天。`,
     })
   }
 

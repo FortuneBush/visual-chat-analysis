@@ -119,6 +119,9 @@ export default function RhythmPage({
             <StatRow label="说最后一句" mine={analytics.sessionEnders.me} partner={analytics.sessionEnders.partner} names={names} unit="次" />
             <StatRow label="凌晨消息" mine={analytics.lateNight.me} partner={analytics.lateNight.partner} names={names} unit="条" />
             <StatRow label="文字字数" mine={analytics.chars.me} partner={analytics.chars.partner} names={names} unit="字" />
+            {analytics.types.call.me + analytics.types.call.partner ? (
+              <StatRow label="发起通话" mine={analytics.types.call.me} partner={analytics.types.call.partner} names={names} unit="次" />
+            ) : null}
           </div>
           {session ? (
             <button type="button" className="longest-session" onClick={() => onOpenReplay({ messageId: session.startId })}>

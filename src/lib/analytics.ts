@@ -32,7 +32,7 @@ export const rangeLabels: Record<RangeOption, string> = {
   custom: '自定义',
 }
 
-const MESSAGE_TYPES: MessageType[] = ['text', 'sticker', 'image', 'voice', 'video', 'link', 'system']
+const MESSAGE_TYPES: MessageType[] = ['text', 'sticker', 'image', 'voice', 'video', 'call', 'link', 'system']
 
 const zero = (): PerSpeaker<number> => ({ me: 0, partner: 0 })
 
@@ -273,11 +273,12 @@ const STOPWORDS = new Set(
     '我们 你们 他们 她们 它们 这个 那个 一个 什么 怎么 为什么 就是 还是 然后 可以 没有 不是 知道 觉得 现在 已经 因为 所以 但是 如果 这样 那样 ' +
     '自己 一下 一样 这么 那么 这里 那里 时候 的话 还有 而且 或者 不过 只是 真的 有点 一点 一些 有些 起来 出来 过来 回来 这些 那些 什么样 ' +
     '应该 可能 不会 不能 不要 没事 还在 就好 好像 感觉 其实 反正 估计 确实 只有 是不是 有没有 要不 要是 东西 事情 问题 怎么样 那边 这边 ' +
-    '那就 我在 你在 我也 你也 也是 还没 我们俩 一下子 不了 了吧 的吧 好了 是的 对的 有的 我的 你的 他的 她的'
+    '那就 我在 你在 我也 你也 也是 还没 我们俩 一下子 不了 了吧 的吧 好了 是的 对的 有的 我的 你的 他的 她的 ' +
+    '我要 你要 都是 这种 那种 直接 看看 就是说 不是说 一个人 这样子 然后呢 所以说 还是说 而已 之类 啥的'
   ).split(/\s+/),
 )
 
-const EMOJI_EXCLUDE = new Set(['[图片]', '[语音]', '[视频]', '[动画表情]', '[表情]', '[链接]', '[文件]', '[位置]', '[系统消息]', '[红包]', '[转账]'])
+const EMOJI_EXCLUDE = new Set(['[图片]', '[语音]', '[视频]', '[通话]', '[动画表情]', '[表情]', '[链接]', '[文件]', '[位置]', '[系统消息]', '[红包]', '[转账]'])
 const emojiPattern = /\[[一-龥a-zA-Z]{1,5}\]|\p{Extended_Pictographic}/gu
 
 export const PHRASES: Array<{ label: string; pattern: RegExp }> = [
@@ -288,6 +289,7 @@ export const PHRASES: Array<{ label: string; pattern: RegExp }> = [
   { label: '喜欢你', pattern: /喜欢你/ },
   { label: '抱抱', pattern: /抱抱/ },
   { label: '宝宝 / 宝贝', pattern: /宝宝|宝贝/ },
+  { label: '老公 / 老婆', pattern: /老公|老婆/ },
   { label: '哈哈', pattern: /哈哈/ },
   { label: '辛苦了', pattern: /辛苦/ },
   { label: '对不起', pattern: /对不起|抱歉|sorry/i },
@@ -353,10 +355,10 @@ export function buildLanguage(messages: ChatMessage[]): LanguageAnalytics {
 
   messages.forEach((message) => {
     const { content, speaker } = message
+    if (message.type !== 'text') return
     for (const match of content.matchAll(emojiPattern)) {
       if (!EMOJI_EXCLUDE.has(match[0])) bump(emojis, match[0], speaker)
     }
-    if (message.type !== 'text') return
 
     PHRASES.forEach(({ pattern }, index) => {
       if (!pattern.test(content)) return
@@ -517,7 +519,7 @@ export function buildMilestones(messages: ChatMessage[], analytics: ChatAnalytic
     })
   }
 
-  const phraseTargets: Array<[string, RegExp]> = [['第一次说「晚安」', /晚安/], ['第一次说「想你」', /想你/], ['第一次说「喜欢你」或「爱你」', /喜欢你|爱你/]]
+  const phraseTargets: Array<[string, RegExp]> = [['第一次说「晚安」', /晚安/], ['第一次说「想你」', /想你/], ['第一次说「喜欢你」或「爱你」', /喜欢你|爱你/], ['第一次叫「老公」或「老婆」', /老公|老婆/]]
   phraseTargets.forEach(([title, pattern], index) => {
     const message = messages.find((item) => item.type === 'text' && pattern.test(item.content))
     if (!message) return

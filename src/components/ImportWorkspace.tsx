@@ -42,6 +42,7 @@ const typeLabels: Record<ChatImportResult['messages'][number]['type'], string> =
   sticker: '表情',
   voice: '语音',
   video: '视频',
+  call: '通话',
   link: '链接',
   system: '系统',
 }

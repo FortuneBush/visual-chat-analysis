@@ -10,6 +10,7 @@ const typeLabels: Array<{ type: MessageType; label: string }> = [
   { type: 'image', label: '图片' },
   { type: 'voice', label: '语音' },
   { type: 'video', label: '视频' },
+  { type: 'call', label: '语音 / 视频通话' },
   { type: 'link', label: '链接 / 文件' },
 ]
 
@@ -45,6 +46,7 @@ export default function LanguagePage({
     .filter((phrase) => ['想你', '爱你', '喜欢你', '抱抱'].includes(phrase.label))
     .reduce((sum, phrase) => sum + phrase.mine + phrase.partner, 0)
   const stickerTotal = analytics.types.sticker.me + analytics.types.sticker.partner
+  const callTotal = analytics.types.call.me + analytics.types.call.partner
   const mediaTotal = analytics.types.image.me + analytics.types.image.partner + analytics.types.voice.me + analytics.types.voice.partner + analytics.types.video.me + analytics.types.video.partner
 
   if (!analytics.totalMessages) {
@@ -70,7 +72,7 @@ export default function LanguagePage({
         <MetricCard accent="mint" icon={Type} label="平均每条字数" value={`${analytics.avgLength.me} / ${analytics.avgLength.partner}`} context={<><span className="metric-neutral">{names.me} / {names.partner}</span> 的文字消息</>} />
         <MetricCard accent="coral" icon={Heart} label="情话次数" value={formatNumber(sweetTotal)} context={<>想你 · 爱你 · 喜欢你 · 抱抱</>} />
         <MetricCard accent="gold" icon={Smile} label="表情包" value={formatNumber(stickerTotal)} context={<>{names.me} {formatNumber(analytics.types.sticker.me)} · {names.partner} {formatNumber(analytics.types.sticker.partner)}</>} />
-        <MetricCard accent="lilac" icon={Image} label="图片 / 语音 / 视频" value={formatNumber(mediaTotal)} context={<>分享生活的瞬间</>} />
+        <MetricCard accent="lilac" icon={Image} label="图片 / 语音 / 视频" value={formatNumber(mediaTotal)} context={callTotal ? <>另外还打了 <span className="metric-neutral">{formatNumber(callTotal)}</span> 次电话</> : <>分享生活的瞬间</>} />
       </section>
 
       <section className="panel word-cloud-panel">

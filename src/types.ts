@@ -1,6 +1,6 @@
 export type Speaker = 'me' | 'partner'
 
-export type MessageType = 'text' | 'sticker' | 'image' | 'voice' | 'video' | 'link' | 'system'
+export type MessageType = 'text' | 'sticker' | 'image' | 'voice' | 'video' | 'call' | 'link' | 'system'
 
 export type SourceFormat = 'wechat-text' | 'json' | 'csv' | 'unknown'
 

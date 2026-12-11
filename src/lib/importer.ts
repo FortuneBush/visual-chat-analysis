@@ -48,7 +48,7 @@ const WECHAT_TYPE_CODES: Record<string, MessageType> = {
   '47': 'sticker',
   '48': 'link',
   '49': 'link',
-  '50': 'voice',
+  '50': 'call',
   '10000': 'system',
   '10002': 'system',
 }
@@ -58,6 +58,7 @@ const TYPE_PLACEHOLDER: Record<MessageType, string> = {
   image: '[图片]',
   voice: '[语音]',
   video: '[视频]',
+  call: '[通话]',
   sticker: '[表情]',
   link: '[链接]',
   system: '[系统消息]',
@@ -95,12 +96,26 @@ function isSystemTypeCode(explicitType: unknown) {
   return WECHAT_TYPE_CODES[normalizeTypeCode(explicitType)] === 'system'
 }
 
+/**
+ * Type 49 is WeChat's catch-all "app message": shared links, files, mini programs, forwarded
+ * chat records — but also quote-replies, which are ordinary text the person typed.
+ * Exporters label the shared kinds with a tag such as "[链接] …" or "🔗链接 …".
+ */
+const appCardPattern = /^(?:\p{Extended_Pictographic}\uFE0F?\s*)?[[【]?(链接|文件|小程序|聊天记录|视频号|音乐|转账|红包|名片|位置|笔记|直播|公众号|link|file)/iu
+
+function isAppCard(content: string) {
+  const trimmed = content.trim()
+  return !trimmed || appCardPattern.test(trimmed) || trimmed.includes('当前微信版本不支持展示该内容')
+}
+
 export function detectMessageType(content: string, explicitType?: unknown): MessageType {
   const code = normalizeTypeCode(explicitType)
+  if (code === '49') return isAppCard(content) ? 'link' : 'text'
   if (code) {
     if (WECHAT_TYPE_CODES[code]) return WECHAT_TYPE_CODES[code]
     if (/image|photo|picture|图片/.test(code)) return 'image'
     if (/sticker|emoji|emoticon|表情/.test(code)) return 'sticker'
+    if (/call|voip|通话/.test(code)) return 'call'
     if (/voice|audio|语音/.test(code)) return 'voice'
     if (/video|视频/.test(code)) return 'video'
     if (/link|file|share|app|链接|文件/.test(code)) return 'link'
@@ -109,8 +124,9 @@ export function detectMessageType(content: string, explicitType?: unknown): Mess
   const trimmed = content.trim()
   if (/^[[【](图片|照片|image|photo)[\]】]/i.test(trimmed)) return 'image'
   if (/^[[【](动画表情|表情|贴图|sticker|emoji)[\]】]/i.test(trimmed)) return 'sticker'
-  if (/^[[【](语音|语音通话|voice)/i.test(trimmed)) return 'voice'
-  if (/^[[【](视频|视频通话|video)/i.test(trimmed)) return 'video'
+  if (/^[[【](通话|语音通话|视频通话|call)/i.test(trimmed)) return 'call'
+  if (/^[[【](语音|voice)/i.test(trimmed)) return 'voice'
+  if (/^[[【](视频|video)/i.test(trimmed)) return 'video'
   if (/^[[【](链接|文件|分享|位置|小程序|link|file)/i.test(trimmed)) return 'link'
   if (/撤回了一条消息|拍了拍|以上是打招呼的内容|你已添加了/.test(trimmed)) return 'system'
   return 'text'
