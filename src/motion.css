@@ -85,6 +85,18 @@ body::before {
   background: linear-gradient(180deg, #eef3ed 0%, #e9efe9 60%, #e6ede8 100%);
 }
 
+/* Keep the navigation in place while the page scrolls. As a stretched grid item the
+   sidebar was as tall as the whole page, which left `position: sticky` nothing to do. */
+@media (min-width: 941px) {
+  .sidebar {
+    align-self: start;
+    height: 100vh;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
 @keyframes heartbeat {
   0%, 100% { transform: scale(1); }
   12% { transform: scale(1.16); }
