@@ -1098,3 +1098,22 @@ button.calendar-cell:hover,
 .print-mode .moments-panel {
   display: none;
 }
+
+/* ------------------------------- boot splash ------------------------------ */
+
+.boot-splash {
+  display: grid;
+  min-height: 60vh;
+  gap: 14px;
+  place-content: center;
+  place-items: center;
+  color: var(--muted-strong);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.boot-splash svg {
+  color: var(--coral);
+  filter: drop-shadow(0 8px 18px rgba(217, 121, 98, 0.4));
+  animation: heartbeat 1.4s ease-in-out infinite;
+}

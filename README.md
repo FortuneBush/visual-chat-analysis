@@ -43,6 +43,20 @@
 - 列表中的消息数是近似值（按各数据库的自增计数求和），提取后显示的才是实际条数
 - 读取由开发 / 预览服务器中的 Vite 插件（`server/wechatExtractor.ts`）完成。用 Node 内置的 `node:sqlite` 和 zstd 解压，没有额外依赖。部署成纯静态网站后这个面板不可用，文件导入不受影响
 
+## 设为默认档案：打开就是自己的数据
+
+不想每次看到演示数据，可以把一份聊天导出设成这台电脑的默认档案：
+
+```powershell
+npm run set-default -- --input "D:/Program Files/JunHaiChatExport/dist/chat_某某.json"
+```
+
+之后用 `npm run dev`（或 `npm run preview`）打开网站，就会直接显示这份数据，称呼也会自动用导出文件里的名字。可选参数与快照相同：`--my-name` / `--partner-name`、`--anniversary`、`--from` / `--to`、`--me`。
+
+- 数据写在 `local/default-archive.json`，已被 git 忽略，也不会进入 `npm run build` 的产物，只由本机的开发 / 预览服务器提供
+- 优先级：在浏览器里手动导入的档案 > 默认档案 > 演示数据。在「设置」里删除导入的档案后，会回到默认档案
+- 有了新消息，重新导出后再跑一次这条命令即可更新；删除 `local/default-archive.json` 则恢复为演示数据
+
 ## 分享给对方：离线网页快照与 PDF
 
 想把分析结果发给另一半，在 TA 自己的电脑上看：

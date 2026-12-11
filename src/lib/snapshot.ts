@@ -74,3 +74,18 @@ function readSnapshot(): Snapshot | null {
 
 /** The embedded archive when running as an offline snapshot, otherwise null. */
 export const snapshot = readSnapshot()
+
+/**
+ * The chat this machine opens with, if one was set with `npm run set-default`.
+ * Served by the local dev / preview server only; a static deployment simply has none.
+ */
+export async function loadDefaultArchive(): Promise<Snapshot | null> {
+  try {
+    const response = await fetch('/api/default-archive', { cache: 'no-store' })
+    if (response.status !== 200 || !response.headers.get('content-type')?.includes('json')) return null
+    const payload = (await response.json()) as SnapshotPayload
+    return payload.version === 1 && Array.isArray(payload.rows) && payload.rows.length ? decode(payload) : null
+  } catch {
+    return null
+  }
+}

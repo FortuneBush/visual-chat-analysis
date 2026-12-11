@@ -17,6 +17,8 @@
  *   --anniversary    YYYY-MM-DD, enables anniversaries and countdown
  *   --from / --to    YYYY-MM-DD, initial analysis range (default: whole archive); the PDF uses it too
  *   --pdf            also print a PDF
+ *   --as-default     instead of exporting, make this chat the one the local site opens with
+ *                    (writes local/default-archive.json, which git ignores; `npm run set-default`)
  *   --browser        path to msedge.exe / chrome.exe (auto-detected on Windows)
  *
  * Nothing is uploaded: parsing, building and printing all run on this machine.
@@ -42,6 +44,7 @@ const { values: args } = parseArgs({
     from: { type: 'string' },
     to: { type: 'string' },
     pdf: { type: 'boolean', default: false },
+    'as-default': { type: 'boolean', default: false },
     browser: { type: 'string' },
   },
 })
@@ -127,6 +130,25 @@ step(`${messages.length.toLocaleString('zh-CN')} 条消息 · ${profile.myName} 
 
 /* ------------------------------------------------------------------ build */
 
+const payload = {
+  version: 1,
+  sourceName: basename(inputPath),
+  generatedAt: new Date().toISOString(),
+  profile,
+  defaultRange,
+  rows: lib.encodeSnapshotRows(messages),
+}
+
+if (args['as-default']) {
+  const localDir = join(root, 'local')
+  await mkdir(localDir, { recursive: true })
+  const defaultPath = join(localDir, 'default-archive.json')
+  await writeFile(defaultPath, JSON.stringify(payload))
+  step(`默认档案：${defaultPath}`)
+  console.log('\n✔ 完成。重新打开 npm run dev 的页面，没有手动导入过别的档案时就会直接显示这份数据。\n')
+  process.exit(0)
+}
+
 step('构建单文件应用')
 const { build: viteBuild } = await import('vite')
 const { default: react } = await import('@vitejs/plugin-react')
@@ -169,14 +191,6 @@ for (const piece of html.split('\u0000')) {
 html = parts.join('')
 if (assets.some((file) => !html.includes(file) && !/\.(js|css)$/.test(file))) step('提示：有未内联的资源文件，快照可能缺少图片')
 
-const payload = {
-  version: 1,
-  sourceName: basename(inputPath),
-  generatedAt: new Date().toISOString(),
-  profile,
-  defaultRange,
-  rows: lib.encodeSnapshotRows(messages),
-}
 const data = JSON.stringify(payload).replace(/</g, '\\u003c')
 html = html
   .replace(/<title>[^<]*<\/title>/, `<title>${escapeHtml(`${profile.myName} & ${profile.partnerName} · 聊天档案`)}</title>`)

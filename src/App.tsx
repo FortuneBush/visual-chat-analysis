@@ -36,7 +36,7 @@ import { formatNumber, formatShortDate } from './lib/format'
 import { applyParticipantRoles, parseChatFile } from './lib/importer'
 import { buildInsights } from './lib/insights'
 import { clearArchive, downloadBlob, loadArchive, loadProfile, saveArchive, saveProfile } from './lib/storage'
-import { snapshot } from './lib/snapshot'
+import { loadDefaultArchive, snapshot, type Snapshot } from './lib/snapshot'
 import { daysBetween, toDateString } from './lib/time'
 import OverviewPage from './pages/OverviewPage'
 import ReplayPage, { type ReplayTarget } from './pages/ReplayPage'
@@ -80,9 +80,14 @@ function viewFromHash(): AppView {
 }
 
 function App() {
-  const [messages, setMessages] = useState<ChatMessage[]>(() => snapshot?.messages ?? getDemoMessages())
-  const [sourceName, setSourceName] = useState(snapshot?.sourceName ?? '演示数据')
-  const [isDemo, setIsDemo] = useState(!snapshot)
+  // Outside a snapshot the data source is decided at startup: an archive imported in this
+  // browser, else this machine's default archive, else the fictional demo.
+  const [booting, setBooting] = useState(!snapshot)
+  const [messages, setMessages] = useState<ChatMessage[]>(() => snapshot?.messages ?? [])
+  const [sourceName, setSourceName] = useState(snapshot?.sourceName ?? '')
+  const [isDemo, setIsDemo] = useState(false)
+  const [isDefault, setIsDefault] = useState(false)
+  const defaultArchive = useRef<Snapshot | null>(null)
   const [profile, setProfile] = useState<Profile>(() => snapshot?.profile ?? loadProfile(demoProfile))
   const [view, setViewState] = useState<AppView>(viewFromHash)
   const [range, setRange] = useState<RangeOption>(snapshot ? (snapshot.defaultRange ? 'custom' : 'all') : '90')
@@ -117,19 +122,48 @@ function App() {
     }
   }, [])
 
-  // Restore the last imported archive from this browser.
+  const showDemo = useCallback(() => {
+    setMessages(getDemoMessages())
+    setSourceName('演示数据')
+    setIsDemo(true)
+    setIsDefault(false)
+    setRange('90')
+  }, [])
+
+  const showDefault = useCallback((archive: Snapshot) => {
+    setMessages(archive.messages)
+    setSourceName(archive.sourceName)
+    setIsDemo(false)
+    setIsDefault(true)
+    setRange(archive.defaultRange ? 'custom' : 'all')
+    setCustomRange(archive.defaultRange ?? { start: '', end: '' })
+    // adopt its names unless the user already chose their own in Settings
+    setProfile((current) => {
+      const untouched = current.myName === demoProfile.myName && current.partnerName === demoProfile.partnerName
+      const anniversary = current.anniversary === demoProfile.anniversary ? archive.profile.anniversary : current.anniversary
+      return untouched ? { ...archive.profile, anniversary: archive.profile.anniversary || anniversary } : { ...current, anniversary }
+    })
+  }, [])
+
   useEffect(() => {
     if (snapshot) return
     let cancelled = false
-    void loadArchive().then((archive) => {
-      if (cancelled || !archive) return
-      setMessages(sortMessages(archive.messages))
-      setSourceName(archive.sourceName)
-      setIsDemo(false)
-      setRange('all')
+    void Promise.all([loadArchive(), loadDefaultArchive()]).then(([imported, fallback]) => {
+      if (cancelled) return
+      defaultArchive.current = fallback
+      if (imported) {
+        setMessages(sortMessages(imported.messages))
+        setSourceName(imported.sourceName)
+        setRange('all')
+      } else if (fallback) {
+        showDefault(fallback)
+      } else {
+        showDemo()
+      }
+      setBooting(false)
     })
     return () => { cancelled = true }
-  }, [])
+  }, [showDefault, showDemo])
 
   useEffect(() => {
     if (!snapshot) saveProfile(profile)
@@ -264,6 +298,7 @@ function App() {
     if (isDemo && profile.anniversary === demoProfile.anniversary) setProfile((current) => ({ ...current, anniversary: '' }))
     setSourceName(result.fileName)
     setIsDemo(false)
+    setIsDefault(false)
     setRange('all')
     setView('overview')
     void saveArchive({ messages: mapped, sourceName: result.fileName, savedAt: new Date().toISOString() })
@@ -327,13 +362,15 @@ function App() {
 
   const handleClearData = () => {
     void clearArchive().finally(() => {
-      setMessages(getDemoMessages())
-      setSourceName('演示数据')
-      setIsDemo(true)
-      setRange('90')
       setImportResult(null)
       setDraftText('')
-      showToast('本地档案已删除，已切回演示数据')
+      if (defaultArchive.current) {
+        showDefault(defaultArchive.current)
+        showToast('导入的档案已删除，已切回本机默认档案')
+      } else {
+        showDemo()
+        showToast('本地档案已删除，已切回演示数据')
+      }
     })
   }
 
@@ -418,6 +455,7 @@ function App() {
           <SettingsPage
             profile={profile}
             isDemo={isDemo}
+            isDefault={isDefault}
             sourceName={sourceName}
             messageCount={messages.length}
             firstDate={messages[0]?.date ?? ''}
@@ -536,7 +574,7 @@ function App() {
           <div className="topbar-actions">
             <div className="sync-status">
               <span className={`status-dot ${isDemo ? 'demo' : ''}`} />
-              <span>{snapshot ? '离线快照 · 只读' : isDemo ? '演示数据模式' : '本地档案已载入'}</span>
+              <span>{snapshot ? '离线快照 · 只读' : booting ? '正在打开档案' : isDemo ? '演示数据模式' : isDefault ? '本机默认档案' : '本地档案已载入'}</span>
             </div>
             {view !== 'import' && view !== 'settings' ? (
               <>
@@ -563,7 +601,12 @@ function App() {
           </div>
         </header>
 
-        {renderView()}
+        {booting ? (
+          <div className="boot-splash" role="status" aria-live="polite">
+            <Heart size={30} fill="currentColor" aria-hidden="true" />
+            <span>正在打开你们的档案…</span>
+          </div>
+        ) : renderView()}
 
         <footer className="page-footer">
           <span><ShieldCheck size={14} /> 数据只在本地浏览器处理</span>

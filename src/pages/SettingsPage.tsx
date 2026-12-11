@@ -16,6 +16,7 @@ const definitions: Array<[string, string]> = [
 export default function SettingsPage({
   profile,
   isDemo,
+  isDefault,
   sourceName,
   messageCount,
   firstDate,
@@ -27,6 +28,8 @@ export default function SettingsPage({
 }: {
   profile: Profile
   isDemo: boolean
+  /** Showing this machine's default archive (local/default-archive.json). */
+  isDefault?: boolean
   sourceName: string
   messageCount: number
   firstDate: string
@@ -87,14 +90,16 @@ export default function SettingsPage({
         <article className="panel">
           <PanelHeading eyebrow="02 · 数据" title="本地档案" description="聊天记录保存在浏览器的 IndexedDB 里，只有这台设备上的这个浏览器能读到。" action={<Database size={18} className="heading-icon" aria-hidden="true" />} />
           <dl className="archive-info">
-            <div><dt>当前数据</dt><dd>{isDemo ? '演示数据（虚构）' : sourceName}</dd></div>
+            <div><dt>当前数据</dt><dd>{isDemo ? '演示数据（虚构）' : isDefault ? `${sourceName}（本机默认档案）` : sourceName}</dd></div>
             <div><dt>消息数量</dt><dd>{formatNumber(messageCount)} 条</dd></div>
             <div><dt>时间范围</dt><dd>{firstDate ? `${formatLongDate(firstDate)} — ${formatLongDate(lastDate)}` : '--'}</dd></div>
           </dl>
           <div className="data-actions">
             <button type="button" className="secondary-button" onClick={onGoImport}><Database size={15} /> 导入新的聊天记录</button>
             <button type="button" className="ghost-button" onClick={onExportData} disabled={!messageCount}><Download size={15} /> 导出标准化数据</button>
-            {!isDemo ? (
+            {isDefault ? (
+              <span className="form-hint"><RotateCcw size={13} /> 默认档案来自本机的 local/default-archive.json，用 npm run set-default 更新</span>
+            ) : !isDemo ? (
               <button
                 type="button"
                 className="danger-button"

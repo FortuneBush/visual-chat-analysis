@@ -7,3 +7,5 @@ dist
 .claude/
 # shareable snapshots contain private chat content
 exports/
+# the chat this machine opens by default (npm run set-default)
+local/
