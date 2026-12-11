@@ -8,6 +8,7 @@ import type { ChatMessage, Profile, Speaker } from '../types'
 export interface ReplayTarget {
   messageId?: string
   date?: string
+  query?: string
   nonce: number
 }
 
@@ -73,7 +74,12 @@ export default function ReplayPage({
   // external navigation (from charts, milestones, recent messages)
   useEffect(() => {
     if (!target) return
-    setQuery('')
+    setQuery(target.query ?? '')
+    setContextMode(false)
+    if (target.query) {
+      setSpeaker('all')
+      return
+    }
     if (target.messageId && indexById.has(target.messageId)) {
       focusIndex(indexById.get(target.messageId) ?? 0, target.messageId)
     } else if (target.date) {

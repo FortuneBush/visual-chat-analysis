@@ -6,6 +6,7 @@ import {
   Heart,
   LayoutDashboard,
   MessageCircle,
+  MessageSquareQuote,
   MessagesSquare,
   ShieldCheck,
   Upload,
@@ -33,14 +34,16 @@ import { downloadBlob, loadArchive, loadProfile, saveArchive, saveProfile } from
 import { daysBetween, toDateString } from './lib/time'
 import OverviewPage from './pages/OverviewPage'
 import ReplayPage, { type ReplayTarget } from './pages/ReplayPage'
+import LanguagePage from './pages/LanguagePage'
 import RhythmPage from './pages/RhythmPage'
 import type { ChatImportResult, ChatMessage, Profile, Speaker } from './types'
 
-export type AppView = 'overview' | 'rhythm' | 'replay' | 'import'
+export type AppView = 'overview' | 'rhythm' | 'language' | 'replay' | 'import'
 
 const navItems: Array<{ id: AppView; label: string; icon: LucideIcon; group: 'analysis' | 'manage' }> = [
   { id: 'overview', label: '消息总览', icon: LayoutDashboard, group: 'analysis' },
   { id: 'rhythm', label: '互动节奏', icon: Activity, group: 'analysis' },
+  { id: 'language', label: '语言线索', icon: MessageSquareQuote, group: 'analysis' },
   { id: 'replay', label: '聊天回放', icon: MessagesSquare, group: 'analysis' },
   { id: 'import', label: '导入聊天', icon: Upload, group: 'manage' },
 ]
@@ -48,6 +51,7 @@ const navItems: Array<{ id: AppView; label: string; icon: LucideIcon; group: 'an
 const viewTitles: Record<AppView, string> = {
   overview: '消息总览',
   rhythm: '互动节奏',
+  language: '语言线索',
   replay: '聊天回放',
   import: '导入聊天',
 }
@@ -122,6 +126,9 @@ function App() {
     const activeDays = new Set(prevMessages.map((message) => message.date)).size
     return { total: prevMessages.length, averagePerDay: Math.round(prevMessages.length / Math.max(1, activeDays)) }
   }, [messages, range, window_])
+  // word segmentation is the slowest step, so only run it when a page needs it
+  const needsLanguage = view === 'language'
+  const language = useMemo(() => (needsLanguage ? buildLanguage(filtered) : null), [needsLanguage, filtered])
   const insights = useMemo(() => buildInsights(analytics, profile, previous?.total ?? null), [analytics, profile, previous])
 
   const togetherDays = useMemo(() => {
@@ -131,7 +138,7 @@ function App() {
 
   /* -------------------------------- actions -------------------------------- */
 
-  const openReplay = useCallback((target: { messageId?: string; date?: string }) => {
+  const openReplay = useCallback((target: { messageId?: string; date?: string; query?: string }) => {
     setReplayTarget({ ...target, nonce: Date.now() })
     setView('replay')
   }, [setView])
@@ -213,7 +220,6 @@ function App() {
   }
 
   const handleExport = () => {
-    const language = buildLanguage(filtered)
     const report = {
       source: sourceName,
       profile,
@@ -233,8 +239,10 @@ function App() {
         longestStreak: analytics.longestStreak,
       },
       insights,
-      topWords: language.topWords.slice(0, 20),
-      phrases: language.phrases,
+      ...(() => {
+        const text = language ?? buildLanguage(filtered)
+        return { topWords: text.topWords.slice(0, 20), phrases: text.phrases }
+      })(),
       milestones: buildMilestones(messages, buildAnalytics(messages, resolveRange(messages, 'all', customRange)), profile),
     }
     downloadBlob(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }), `chat-report-${toDateString(new Date())}.json`)
@@ -293,6 +301,17 @@ function App() {
         )
       case 'rhythm':
         return <RhythmPage analytics={analytics} profile={profile} controls={rangeControls} onOpenReplay={openReplay} />
+      case 'language':
+        return language ? (
+          <LanguagePage
+            analytics={analytics}
+            language={language}
+            profile={profile}
+            controls={rangeControls}
+            onSearch={(query) => openReplay({ query })}
+            onOpenReplay={openReplay}
+          />
+        ) : null
       case 'replay':
         return <ReplayPage messages={messages} profile={profile} target={replayTarget} />
       default:
