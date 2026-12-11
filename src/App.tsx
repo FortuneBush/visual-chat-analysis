@@ -1,4 +1,5 @@
 import {
+  Activity,
   CalendarDays,
   ChevronDown,
   Download,
@@ -32,18 +33,21 @@ import { downloadBlob, loadArchive, loadProfile, saveArchive, saveProfile } from
 import { daysBetween, toDateString } from './lib/time'
 import OverviewPage from './pages/OverviewPage'
 import ReplayPage, { type ReplayTarget } from './pages/ReplayPage'
+import RhythmPage from './pages/RhythmPage'
 import type { ChatImportResult, ChatMessage, Profile, Speaker } from './types'
 
-export type AppView = 'overview' | 'replay' | 'import'
+export type AppView = 'overview' | 'rhythm' | 'replay' | 'import'
 
 const navItems: Array<{ id: AppView; label: string; icon: LucideIcon; group: 'analysis' | 'manage' }> = [
   { id: 'overview', label: '消息总览', icon: LayoutDashboard, group: 'analysis' },
+  { id: 'rhythm', label: '互动节奏', icon: Activity, group: 'analysis' },
   { id: 'replay', label: '聊天回放', icon: MessagesSquare, group: 'analysis' },
   { id: 'import', label: '导入聊天', icon: Upload, group: 'manage' },
 ]
 
 const viewTitles: Record<AppView, string> = {
   overview: '消息总览',
+  rhythm: '互动节奏',
   replay: '聊天回放',
   import: '导入聊天',
 }
@@ -287,6 +291,8 @@ function App() {
             onBackToDashboard={() => setView('overview')}
           />
         )
+      case 'rhythm':
+        return <RhythmPage analytics={analytics} profile={profile} controls={rangeControls} onOpenReplay={openReplay} />
       case 'replay':
         return <ReplayPage messages={messages} profile={profile} target={replayTarget} />
       default:
