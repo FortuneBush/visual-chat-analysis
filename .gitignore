@@ -5,3 +5,5 @@ dist
 .DS_Store
 .vite
 .claude/
+# shareable snapshots contain private chat content
+exports/

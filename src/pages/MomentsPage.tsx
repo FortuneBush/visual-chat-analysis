@@ -61,13 +61,16 @@ export default function MomentsPage({
   totalMessages,
   onOpenReplay,
   onEditProfile,
+  lastDate,
 }: {
   milestones: Milestone[]
   profile: Profile
   firstDate: string
   totalMessages: number
   onOpenReplay: (target: { messageId?: string; date?: string }) => void
-  onEditProfile: () => void
+  /** Omitted in read-only snapshots, where there is no settings page. */
+  onEditProfile?: () => void
+  lastDate?: string
 }) {
   const names = { me: profile.myName, partner: profile.partnerName }
   const today = toDateString(new Date())
@@ -106,16 +109,21 @@ export default function MomentsPage({
           <em>平均每天 {knownDays ? formatNumber(totalMessages / knownDays) : 0} 条</em>
         </div>
         <div className="summary-card countdown">
-          <span><Gift size={14} /> 下一个纪念日</span>
+          <span><Gift size={14} /> {upcoming.length || onEditProfile ? '下一个纪念日' : '档案记录到'}</span>
           {upcoming.length ? (
             <>
               <strong>{upcoming[0].daysLeft === 0 ? '就是今天' : <>{upcoming[0].daysLeft}<small> 天后</small></>}</strong>
               <em>{upcoming[0].title} · {formatLongDate(upcoming[0].date)}</em>
             </>
-          ) : (
+          ) : onEditProfile ? (
             <>
               <strong className="muted-strong">未设置</strong>
               <button type="button" className="text-button" onClick={onEditProfile}>去设置在一起的日子 <MoveRight size={13} /></button>
+            </>
+          ) : (
+            <>
+              <strong className="muted-strong">{lastDate ? formatLongDate(lastDate) : '--'}</strong>
+              <em>故事还在继续</em>
             </>
           )}
         </div>

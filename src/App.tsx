@@ -35,18 +35,20 @@ import { formatNumber, formatShortDate } from './lib/format'
 import { applyParticipantRoles, parseChatFile } from './lib/importer'
 import { buildInsights } from './lib/insights'
 import { clearArchive, downloadBlob, loadArchive, loadProfile, saveArchive, saveProfile } from './lib/storage'
+import { snapshot } from './lib/snapshot'
 import { daysBetween, toDateString } from './lib/time'
 import OverviewPage from './pages/OverviewPage'
 import ReplayPage, { type ReplayTarget } from './pages/ReplayPage'
 import LanguagePage from './pages/LanguagePage'
 import MomentsPage from './pages/MomentsPage'
+import PrintReport from './pages/PrintReport'
 import RhythmPage from './pages/RhythmPage'
 import SettingsPage from './pages/SettingsPage'
 import type { ChatImportResult, ChatMessage, Profile, Speaker } from './types'
 
-export type AppView = 'overview' | 'rhythm' | 'language' | 'moments' | 'replay' | 'import' | 'settings'
+export type AppView = 'overview' | 'rhythm' | 'language' | 'moments' | 'replay' | 'import' | 'settings' | 'print'
 
-const navItems: Array<{ id: AppView; label: string; icon: LucideIcon; group: 'analysis' | 'manage' }> = [
+const allNavItems: Array<{ id: AppView; label: string; icon: LucideIcon; group: 'analysis' | 'manage' }> = [
   { id: 'overview', label: '消息总览', icon: LayoutDashboard, group: 'analysis' },
   { id: 'rhythm', label: '互动节奏', icon: Activity, group: 'analysis' },
   { id: 'language', label: '语言线索', icon: MessageSquareQuote, group: 'analysis' },
@@ -56,6 +58,9 @@ const navItems: Array<{ id: AppView; label: string; icon: LucideIcon; group: 'an
   { id: 'settings', label: '设置', icon: Settings2, group: 'manage' },
 ]
 
+// An offline snapshot is read-only: no importing, no settings, no browser storage.
+const navItems = snapshot ? allNavItems.filter((item) => item.group === 'analysis') : allNavItems
+
 const viewTitles: Record<AppView, string> = {
   overview: '消息总览',
   rhythm: '互动节奏',
@@ -64,21 +69,23 @@ const viewTitles: Record<AppView, string> = {
   replay: '聊天回放',
   import: '导入聊天',
   settings: '设置',
+  print: '打印版',
 }
 
 function viewFromHash(): AppView {
   const id = window.location.hash.replace(/^#\/?/, '').split('?')[0]
+  if (id === 'print') return 'print'
   return navItems.some((item) => item.id === id) ? (id as AppView) : 'overview'
 }
 
 function App() {
-  const [messages, setMessages] = useState<ChatMessage[]>(getDemoMessages)
-  const [sourceName, setSourceName] = useState('演示数据')
-  const [isDemo, setIsDemo] = useState(true)
-  const [profile, setProfile] = useState<Profile>(() => loadProfile(demoProfile))
+  const [messages, setMessages] = useState<ChatMessage[]>(() => snapshot?.messages ?? getDemoMessages())
+  const [sourceName, setSourceName] = useState(snapshot?.sourceName ?? '演示数据')
+  const [isDemo, setIsDemo] = useState(!snapshot)
+  const [profile, setProfile] = useState<Profile>(() => snapshot?.profile ?? loadProfile(demoProfile))
   const [view, setViewState] = useState<AppView>(viewFromHash)
-  const [range, setRange] = useState<RangeOption>('90')
-  const [customRange, setCustomRange] = useState<RangeWindow>({ start: '', end: '' })
+  const [range, setRange] = useState<RangeOption>(snapshot ? (snapshot.defaultRange ? 'custom' : 'all') : '90')
+  const [customRange, setCustomRange] = useState<RangeWindow>(snapshot?.defaultRange ?? { start: '', end: '' })
   const [replayTarget, setReplayTarget] = useState<ReplayTarget | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   const [shareOpen, setShareOpen] = useState(false)
@@ -111,6 +118,7 @@ function App() {
 
   // Restore the last imported archive from this browser.
   useEffect(() => {
+    if (snapshot) return
     let cancelled = false
     void loadArchive().then((archive) => {
       if (cancelled || !archive) return
@@ -122,7 +130,9 @@ function App() {
     return () => { cancelled = true }
   }, [])
 
-  useEffect(() => saveProfile(profile), [profile])
+  useEffect(() => {
+    if (!snapshot) saveProfile(profile)
+  }, [profile])
   useEffect(() => setShareOpen(false), [view])
 
   /* ------------------------------ derived data ----------------------------- */
@@ -139,10 +149,10 @@ function App() {
     return { total: prevMessages.length, averagePerDay: Math.round(prevMessages.length / Math.max(1, activeDays)) }
   }, [messages, range, window_])
   // word segmentation is the slowest step, so only run it when a page needs it
-  const needsLanguage = view === 'language' || shareOpen
+  const needsLanguage = view === 'language' || view === 'print' || shareOpen
   const language = useMemo(() => (needsLanguage ? buildLanguage(filtered) : null), [needsLanguage, filtered])
   const milestones = useMemo(() => {
-    if (view !== 'moments') return []
+    if (view !== 'moments' && view !== 'print') return []
     return buildMilestones(messages, buildAnalytics(messages, resolveRange(messages, 'all', { start: '', end: '' })), profile)
   }, [view, messages, profile])
   const insights = useMemo(() => buildInsights(analytics, profile, previous?.total ?? null), [analytics, profile, previous])
@@ -381,7 +391,8 @@ function App() {
             firstDate={messages[0]?.date ?? ''}
             totalMessages={messages.length}
             onOpenReplay={openReplay}
-            onEditProfile={() => setView('settings')}
+            onEditProfile={snapshot ? undefined : () => setView('settings')}
+            lastDate={messages[messages.length - 1]?.date}
           />
         )
       case 'settings':
@@ -402,6 +413,20 @@ function App() {
             onGoImport={() => setView('import')}
           />
         )
+      case 'print':
+        return language ? (
+          <PrintReport
+            analytics={analytics}
+            previous={previous}
+            language={language}
+            milestones={milestones}
+            insights={insights}
+            profile={profile}
+            firstDate={messages[0]?.date ?? ''}
+            lastDate={messages[messages.length - 1]?.date ?? ''}
+            totalMessages={messages.length}
+          />
+        ) : null
       case 'replay':
         return <ReplayPage messages={messages} profile={profile} target={replayTarget} />
       default:
@@ -419,7 +444,7 @@ function App() {
   }
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${view === 'print' ? 'print-mode' : ''} ${snapshot ? 'snapshot-mode' : ''}`}>
       <aside className="sidebar">
         <div className="brand-lockup">
           <div className="brand-mark">
@@ -450,7 +475,7 @@ function App() {
               <span>{label}</span>
             </button>
           ))}
-          <div className="nav-group-label nav-group-spaced">管理</div>
+          {snapshot ? null : <div className="nav-group-label nav-group-spaced">管理</div>}
           {navItems.filter((item) => item.group === 'manage').map(({ id, label, icon: Icon }) => (
             <button key={id} className={`nav-item ${view === id ? 'active' : ''}`} type="button" aria-current={view === id ? 'page' : undefined} onClick={() => setView(id)}>
               <Icon size={17} strokeWidth={2.1} aria-hidden="true" />
@@ -463,8 +488,8 @@ function App() {
           <div className="privacy-note">
             <ShieldCheck size={17} aria-hidden="true" />
             <div>
-              <strong>本地优先</strong>
-              <span>聊天内容只在浏览器中解析和保存，不会上传</span>
+              <strong>{snapshot ? '离线快照' : '本地优先'}</strong>
+              <span>{snapshot ? `生成于 ${formatShortDate(snapshot.generatedAt.slice(0, 10))}，所有内容都在这个文件里，无需联网` : '聊天内容只在浏览器中解析和保存，不会上传'}</span>
             </div>
           </div>
           <div className="sidebar-user">
@@ -487,7 +512,7 @@ function App() {
           <div className="topbar-actions">
             <div className="sync-status">
               <span className={`status-dot ${isDemo ? 'demo' : ''}`} />
-              <span>{isDemo ? '演示数据模式' : '本地档案已载入'}</span>
+              <span>{snapshot ? '离线快照 · 只读' : isDemo ? '演示数据模式' : '本地档案已载入'}</span>
             </div>
             {view !== 'import' && view !== 'settings' ? (
               <>
@@ -498,10 +523,12 @@ function App() {
                 <button className="icon-button" type="button" onClick={handleExport} aria-label="导出分析报告" data-tooltip="导出分析报告 JSON">
                   <Download size={17} aria-hidden="true" />
                 </button>
-                <button className="primary-button" type="button" onClick={() => setView('import')}>
-                  <Upload size={16} aria-hidden="true" />
-                  导入聊天
-                </button>
+                {snapshot ? null : (
+                  <button className="primary-button" type="button" onClick={() => setView('import')}>
+                    <Upload size={16} aria-hidden="true" />
+                    导入聊天
+                  </button>
+                )}
               </>
             ) : (
               <button className="ghost-button topbar-back-button" type="button" onClick={() => setView('overview')}>

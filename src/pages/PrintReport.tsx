@@ -1,0 +1,86 @@
+import { Heart } from 'lucide-react'
+import { useEffect } from 'react'
+import { formatLongDate, formatNumber } from '../lib/format'
+import type { Insight } from '../lib/insights'
+import type { ChatAnalytics, LanguageAnalytics, Milestone, Profile } from '../types'
+import LanguagePage from './LanguagePage'
+import MomentsPage from './MomentsPage'
+import OverviewPage from './OverviewPage'
+import RhythmPage from './RhythmPage'
+
+declare global {
+  interface Window {
+    /** Set once every chart has had time to draw; the PDF exporter waits for it. */
+    __PRINT_READY__?: boolean
+  }
+}
+
+const noop = () => {}
+
+/**
+ * All analysis pages stacked for printing (`#/print`). Used by `npm run snapshot -- --pdf`
+ * and also works with the browser's own "Print → Save as PDF".
+ */
+export default function PrintReport({
+  analytics,
+  previous,
+  language,
+  milestones,
+  insights,
+  profile,
+  firstDate,
+  lastDate,
+  totalMessages,
+}: {
+  analytics: ChatAnalytics
+  previous: { total: number; averagePerDay: number } | null
+  language: LanguageAnalytics
+  milestones: Milestone[]
+  insights: Insight[]
+  profile: Profile
+  firstDate: string
+  lastDate: string
+  totalMessages: number
+}) {
+  useEffect(() => {
+    window.__PRINT_READY__ = false
+    // recharts animates for ~1.5 s after mount
+    const timer = window.setTimeout(() => { window.__PRINT_READY__ = true }, 2600)
+    return () => window.clearTimeout(timer)
+  }, [])
+
+  const rangeCaption = (
+    <span className="print-range">分析区间：{formatLongDate(analytics.rangeStart)} — {formatLongDate(analytics.rangeEnd)}</span>
+  )
+
+  return (
+    <div className="print-report">
+      <section className="print-cover">
+        <div className="print-cover-mark"><Heart size={26} fill="currentColor" aria-hidden="true" /></div>
+        <div className="eyebrow">关系档案 · VISUAL CHAT ANALYSIS</div>
+        <h1>{profile.myName} & {profile.partnerName}</h1>
+        <p className="print-cover-sub">我们的聊天档案</p>
+        <dl className="print-cover-facts">
+          <div><dt>时间跨度</dt><dd>{formatLongDate(firstDate)} — {formatLongDate(lastDate)}</dd></div>
+          <div><dt>消息总数</dt><dd>{formatNumber(totalMessages)} 条</dd></div>
+          <div><dt>有聊天的日子</dt><dd>{formatNumber(analytics.activeDays)} 天</dd></div>
+          <div><dt>生成时间</dt><dd>{formatLongDate(new Date().toISOString().slice(0, 10))}</dd></div>
+        </dl>
+        <p className="print-cover-note">本报告由「关系档案」在本地生成，聊天内容未经过任何服务器。</p>
+      </section>
+
+      <section className="print-section">
+        <OverviewPage analytics={analytics} previous={previous} profile={profile} insights={insights} controls={rangeCaption} onOpenReplay={noop} />
+      </section>
+      <section className="print-section">
+        <RhythmPage analytics={analytics} profile={profile} controls={rangeCaption} onOpenReplay={noop} />
+      </section>
+      <section className="print-section">
+        <LanguagePage analytics={analytics} language={language} profile={profile} controls={rangeCaption} onSearch={noop} onOpenReplay={noop} />
+      </section>
+      <section className="print-section">
+        <MomentsPage milestones={milestones} profile={profile} firstDate={firstDate} lastDate={lastDate} totalMessages={totalMessages} onOpenReplay={noop} />
+      </section>
+    </div>
+  )
+}

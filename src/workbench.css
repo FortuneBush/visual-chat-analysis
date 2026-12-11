@@ -1811,3 +1811,154 @@ button.keyword-row:hover strong {
   border-color: #cdd1ea;
   font-size: 12px;
 }
+
+/* ------------------------------------------------------------------------ */
+/* Print report (#/print) and offline snapshot                               */
+/* ------------------------------------------------------------------------ */
+
+.app-shell.print-mode {
+  display: block;
+}
+
+.print-mode .sidebar,
+.print-mode .topbar,
+.print-mode .page-footer,
+.print-mode .toast {
+  display: none;
+}
+
+.print-mode .main-content {
+  border-top: 0;
+}
+
+.print-range {
+  color: var(--muted-strong);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.print-cover {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  box-sizing: border-box;
+  height: 1800px;
+  padding: 120px 96px;
+  color: #fff;
+  background:
+    radial-gradient(circle at 85% 12%, rgba(217, 121, 98, 0.55), transparent 45%),
+    radial-gradient(circle at 10% 90%, rgba(216, 162, 78, 0.3), transparent 40%),
+    linear-gradient(160deg, #1f6259 0%, #277469 55%, #3e8a74 100%);
+}
+
+.print-cover .eyebrow {
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 13px;
+}
+
+.print-cover-mark {
+  display: grid;
+  width: 64px;
+  height: 64px;
+  margin-bottom: 30px;
+  place-items: center;
+  color: #ffd9cf;
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 18px;
+}
+
+.print-cover h1 {
+  margin: 18px 0 8px;
+  font-size: 84px;
+  font-weight: 800;
+  line-height: 1.05;
+}
+
+.print-cover-sub {
+  margin: 0 0 70px;
+  color: rgba(255, 255, 255, 0.86);
+  font-size: 30px;
+  font-weight: 600;
+}
+
+.print-cover-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 26px 40px;
+  max-width: 820px;
+  margin: 0;
+}
+
+.print-cover-facts div {
+  padding-top: 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.28);
+}
+
+.print-cover-facts dt {
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 15px;
+}
+
+.print-cover-facts dd {
+  margin: 6px 0 0;
+  font-size: 26px;
+  font-weight: 760;
+}
+
+.print-cover-note {
+  margin-top: 90px;
+  color: rgba(255, 255, 255, 0.65);
+  font-size: 14px;
+}
+
+.print-section {
+  break-before: page;
+}
+
+.print-mode .metric-card,
+.print-mode .panel,
+.print-mode .summary-card,
+.print-mode .timeline-item,
+.print-mode .hero-section {
+  break-inside: avoid;
+}
+
+.print-mode .timeline-card .text-button,
+.print-mode .longest-message .text-button,
+.print-mode .moments-panel .panel-action {
+  display: none;
+}
+
+.print-mode .text-button,
+.print-mode .chart-switcher,
+.print-mode .year-tabs {
+  pointer-events: none;
+}
+
+.print-mode .timeline-year-label span {
+  position: static;
+}
+
+.print-mode .page-content {
+  padding-top: 48px;
+}
+
+@media print {
+  html,
+  body {
+    background: var(--canvas);
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .sidebar,
+  .topbar,
+  .toast,
+  .dialog-backdrop {
+    display: none !important;
+  }
+
+  .app-shell {
+    display: block;
+  }
+}
