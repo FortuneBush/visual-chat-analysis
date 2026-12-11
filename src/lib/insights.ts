@@ -76,7 +76,9 @@ export function buildInsights(analytics: ChatAnalytics, profile: Profile, previo
       insights.push({
         id: 'trend',
         tone: change > 0 ? 'coral' : 'gold',
-        title: change > 0 ? `比上一段时间多聊了 ${change}%` : `比上一段时间少了 ${Math.abs(change)}%`,
+        title: analytics.totalMessages >= previousTotal * 3
+          ? `是上一段时间的 ${Math.round(analytics.totalMessages / previousTotal)} 倍`
+          : change > 0 ? `比上一段时间多聊了 ${change}%` : `比上一段时间少了 ${Math.abs(change)}%`,
         body: change > 0 ? '最近的话变多了，关系的热度在往上走。' : '也许是一起相处的时间多了，也许只是忙，记得多问一句近况。',
       })
     }

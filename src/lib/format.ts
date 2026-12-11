@@ -27,5 +27,7 @@ export function formatPercent(part: number, total: number) {
 export function formatDelta(current: number, previous: number) {
   if (!previous) return null
   const delta = Math.round(((current - previous) / previous) * 100)
+  // "+14478%" is hard to read; past 3x say how many times instead
+  if (current >= previous * 3) return { value: delta, label: `×${Math.round(current / previous)} 倍` }
   return { value: delta, label: `${delta > 0 ? '+' : ''}${delta}%` }
 }

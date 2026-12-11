@@ -185,7 +185,9 @@ await rm(buildDir, { recursive: true, force: true })
 
 const outDir = resolve(root, args['out-dir'] ?? 'exports')
 await mkdir(outDir, { recursive: true })
-const baseName = `${profile.myName}与${profile.partnerName}的聊天档案`.replace(/[\\/:*?"<>|]/g, '_')
+// A range report gets its own file name so it never overwrites the full-archive one.
+const rangeSuffix = defaultRange ? `_${defaultRange.start}至${defaultRange.end}` : ''
+const baseName = `${profile.myName}与${profile.partnerName}的聊天档案${rangeSuffix}`.replace(/[\\/:*?"<>|]/g, '_')
 const htmlPath = join(outDir, `${baseName}.html`)
 await writeFile(htmlPath, html)
 step(`网页快照：${htmlPath}（${(Buffer.byteLength(html) / 1024 / 1024).toFixed(1)} MB）`)

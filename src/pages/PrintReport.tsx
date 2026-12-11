@@ -49,6 +49,7 @@ export default function PrintReport({
     return () => window.clearTimeout(timer)
   }, [])
 
+  const isPartial = analytics.rangeStart !== firstDate || analytics.rangeEnd !== lastDate
   const rangeCaption = (
     <span className="print-range">分析区间：{formatLongDate(analytics.rangeStart)} — {formatLongDate(analytics.rangeEnd)}</span>
   )
@@ -59,14 +60,17 @@ export default function PrintReport({
         <div className="print-cover-mark"><Heart size={26} fill="currentColor" aria-hidden="true" /></div>
         <div className="eyebrow">关系档案 · VISUAL CHAT ANALYSIS</div>
         <h1>{profile.myName} & {profile.partnerName}</h1>
-        <p className="print-cover-sub">我们的聊天档案</p>
+        <p className="print-cover-sub">{isPartial ? '我们的聊天档案 · 阶段报告' : '我们的聊天档案'}</p>
         <dl className="print-cover-facts">
-          <div><dt>时间跨度</dt><dd>{formatLongDate(firstDate)} — {formatLongDate(lastDate)}</dd></div>
-          <div><dt>消息总数</dt><dd>{formatNumber(totalMessages)} 条</dd></div>
+          <div><dt>{isPartial ? '分析区间' : '时间跨度'}</dt><dd>{formatLongDate(analytics.rangeStart)} — {formatLongDate(analytics.rangeEnd)}</dd></div>
+          <div><dt>{isPartial ? '区间内消息' : '消息总数'}</dt><dd>{formatNumber(analytics.totalMessages)} 条</dd></div>
           <div><dt>有聊天的日子</dt><dd>{formatNumber(analytics.activeDays)} 天</dd></div>
           <div><dt>生成时间</dt><dd>{formatLongDate(new Date().toISOString().slice(0, 10))}</dd></div>
         </dl>
-        <p className="print-cover-note">本报告由「关系档案」在本地生成，聊天内容未经过任何服务器。</p>
+        <p className="print-cover-note">
+          {isPartial ? `完整档案自 ${formatLongDate(firstDate)} 起共 ${formatNumber(totalMessages)} 条消息；「关键时刻」一章按完整档案整理。` : null}
+          本报告由「关系档案」在本地生成，聊天内容未经过任何服务器。
+        </p>
       </section>
 
       <section className="print-section">
