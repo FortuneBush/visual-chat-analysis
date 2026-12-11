@@ -1,0 +1,84 @@
+import type { ChatAnalytics, Profile } from '../types'
+import { formatMinutes, formatNumber } from './format'
+
+export interface Insight {
+  id: string
+  tone: 'mint' | 'coral' | 'gold' | 'lilac'
+  title: string
+  body: string
+}
+
+/** Turns the raw numbers into a handful of plain-language observations. */
+export function buildInsights(analytics: ChatAnalytics, profile: Profile, previousTotal: number | null): Insight[] {
+  const insights: Insight[] = []
+  const { myName, partnerName } = profile
+  if (!analytics.totalMessages) return insights
+
+  const starters = analytics.sessionStarters
+  const totalStarts = starters.me + starters.partner
+  if (totalStarts >= 3) {
+    const leader = starters.me >= starters.partner ? myName : partnerName
+    const share = Math.round((Math.max(starters.me, starters.partner) / totalStarts) * 100)
+    insights.push({
+      id: 'starter',
+      tone: 'mint',
+      title: share <= 55 ? '主动开口几乎一样多' : `${leader} 更常先开口`,
+      body: `沉默 3 小时以上后的第一句话，${leader} 说了 ${share}%（共 ${formatNumber(totalStarts)} 次对话）。`,
+    })
+  }
+
+  const { me, partner } = analytics.replyMedian
+  if (me && partner) {
+    const faster = me <= partner ? myName : partnerName
+    const ratio = Math.max(me, partner) / Math.max(0.1, Math.min(me, partner))
+    insights.push({
+      id: 'reply',
+      tone: 'coral',
+      title: ratio < 1.25 ? '回复速度很同步' : `${faster} 回得更快`,
+      body: `回复的中位时长：${myName} ${formatMinutes(me)}，${partnerName} ${formatMinutes(partner)}。`,
+    })
+  }
+
+  if (analytics.activeHour) {
+    const busiestWeekday = [...analytics.weekday].sort((a, b) => b.total - a.total)[0]
+    insights.push({
+      id: 'hour',
+      tone: 'gold',
+      title: `${analytics.activeHourLabel} 是你们的黄金时段`,
+      body: `这个小时里留下了 ${formatNumber(analytics.activeHour.total)} 条消息；一周里${busiestWeekday.label}最热闹。`,
+    })
+  }
+
+  const lateNight = analytics.lateNight.me + analytics.lateNight.partner
+  if (lateNight > 0) {
+    insights.push({
+      id: 'late',
+      tone: 'lilac',
+      title: '凌晨也在聊',
+      body: `0 点到 5 点之间有 ${formatNumber(lateNight)} 条消息，其中 ${analytics.lateNight.me >= analytics.lateNight.partner ? myName : partnerName} 更常熬夜。`,
+    })
+  }
+
+  if (analytics.longestStreak.days >= 3) {
+    insights.push({
+      id: 'streak',
+      tone: 'mint',
+      title: `最长连续聊了 ${analytics.longestStreak.days} 天`,
+      body: `这段时间有 ${analytics.activeDays} / ${analytics.spanDays} 天都在聊天，几乎没有断档。`,
+    })
+  }
+
+  if (previousTotal) {
+    const change = Math.round(((analytics.totalMessages - previousTotal) / previousTotal) * 100)
+    if (Math.abs(change) >= 5) {
+      insights.push({
+        id: 'trend',
+        tone: change > 0 ? 'coral' : 'gold',
+        title: change > 0 ? `比上一段时间多聊了 ${change}%` : `比上一段时间少了 ${Math.abs(change)}%`,
+        body: change > 0 ? '最近的话变多了，关系的热度在往上走。' : '也许是一起相处的时间多了，也许只是忙，记得多问一句近况。',
+      })
+    }
+  }
+
+  return insights.slice(0, 5)
+}

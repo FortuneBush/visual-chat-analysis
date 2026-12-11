@@ -1,0 +1,536 @@
+import type {
+  ChatAnalytics,
+  ChatMessage,
+  DailyStat,
+  HourlyStat,
+  KeywordStat,
+  LanguageAnalytics,
+  MessageType,
+  Milestone,
+  PerSpeaker,
+  PhraseStat,
+  Profile,
+  ReplyBucket,
+  SessionInfo,
+  Speaker,
+  TrendPoint,
+} from '../types'
+import { addDays, daysBetween, pad, weekdayIndex, weekStart } from './time'
+
+/** A message after this much silence opens a new conversation. */
+export const SESSION_GAP_MINUTES = 180
+
+export type RangeOption = '7' | '30' | '90' | '365' | 'all' | 'custom'
+export type Granularity = 'day' | 'week' | 'month'
+
+export const rangeLabels: Record<RangeOption, string> = {
+  '7': '最近 7 天',
+  '30': '最近 30 天',
+  '90': '最近 90 天',
+  '365': '最近一年',
+  all: '完整档案',
+  custom: '自定义',
+}
+
+const MESSAGE_TYPES: MessageType[] = ['text', 'sticker', 'image', 'voice', 'video', 'link', 'system']
+
+const zero = (): PerSpeaker<number> => ({ me: 0, partner: 0 })
+
+export function sortMessages(messages: ChatMessage[]) {
+  return [...messages].sort((a, b) => a.ts - b.ts)
+}
+
+/* --------------------------------- ranges -------------------------------- */
+
+export interface RangeWindow {
+  start: string
+  end: string
+}
+
+export function resolveRange(
+  messages: ChatMessage[],
+  range: RangeOption,
+  custom: RangeWindow,
+): RangeWindow | null {
+  if (!messages.length) return null
+  const first = messages[0].date
+  const last = messages[messages.length - 1].date
+  if (range === 'all') return { start: first, end: last }
+  if (range === 'custom') {
+    const start = custom.start || first
+    const end = custom.end || last
+    return start <= end ? { start, end } : { start: end, end: start }
+  }
+  return { start: addDays(last, -Number(range) + 1), end: last }
+}
+
+export function filterByWindow(messages: ChatMessage[], window: RangeWindow | null) {
+  if (!window) return []
+  return messages.filter((message) => message.date >= window.start && message.date <= window.end)
+}
+
+/** The equally long window right before the given one, used for period-over-period deltas. */
+export function previousWindow(window: RangeWindow | null): RangeWindow | null {
+  if (!window) return null
+  const length = daysBetween(window.start, window.end) + 1
+  return { start: addDays(window.start, -length), end: addDays(window.start, -1) }
+}
+
+/* -------------------------------- overview ------------------------------- */
+
+function buildDaily(messages: ChatMessage[], start: string, end: string) {
+  const byDate = new Map<string, DailyStat>()
+  for (let date = start; date <= end; date = addDays(date, 1)) {
+    byDate.set(date, { key: date, date, label: `${date.slice(5, 7)}/${date.slice(8)}`, mine: 0, partner: 0, total: 0 })
+    if (byDate.size > 4000) break
+  }
+  messages.forEach((message) => {
+    const stat = byDate.get(message.date)
+    if (!stat) return
+    stat[message.speaker === 'me' ? 'mine' : 'partner'] += 1
+    stat.total += 1
+  })
+  return [...byDate.values()]
+}
+
+export function aggregateTrend(daily: DailyStat[], granularity: Granularity): TrendPoint[] {
+  if (granularity === 'day') return daily
+  const buckets = new Map<string, TrendPoint>()
+  daily.forEach((day) => {
+    const key = granularity === 'week' ? weekStart(day.date) : day.date.slice(0, 7)
+    const label = granularity === 'week'
+      ? `${key.slice(5, 7)}/${key.slice(8)}`
+      : `${key.slice(2, 4)}年${Number(key.slice(5, 7))}月`
+    const bucket = buckets.get(key) ?? { key, label, mine: 0, partner: 0, total: 0 }
+    bucket.mine += day.mine
+    bucket.partner += day.partner
+    bucket.total += day.total
+    buckets.set(key, bucket)
+  })
+  return [...buckets.values()]
+}
+
+export function suggestGranularity(days: number): Granularity {
+  if (days <= 92) return 'day'
+  if (days <= 400) return 'week'
+  return 'month'
+}
+
+function median(values: number[]) {
+  if (!values.length) return 0
+  const sorted = [...values].sort((a, b) => a - b)
+  const middle = Math.floor(sorted.length / 2)
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2
+}
+
+const replyBucketDefs: Array<{ label: string; max: number }> = [
+  { label: '1 分钟内', max: 1 },
+  { label: '1–5 分钟', max: 5 },
+  { label: '5–30 分钟', max: 30 },
+  { label: '30 分钟以上', max: Infinity },
+]
+
+export function buildAnalytics(messages: ChatMessage[], window: RangeWindow | null): ChatAnalytics {
+  const sorted = messages
+  const totalMessages = sorted.length
+  const start = window?.start ?? sorted[0]?.date ?? ''
+  const end = window?.end ?? sorted[sorted.length - 1]?.date ?? ''
+  const daily = start ? buildDaily(sorted, start, end) : []
+  const activeDaily = daily.filter((day) => day.total > 0)
+
+  const hourlyAll: HourlyStat[] = Array.from({ length: 24 }, (_, hour) => ({
+    hour,
+    label: `${pad(hour)}:00`,
+    total: 0,
+    mine: 0,
+    partner: 0,
+  }))
+  const weekHour = Array.from({ length: 7 }, () => Array<number>(24).fill(0))
+  const weekdayNames = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
+  const weekday = weekdayNames.map((label) => ({ label, mine: 0, partner: 0, total: 0 }))
+  const types = Object.fromEntries(MESSAGE_TYPES.map((type) => [type, zero()])) as Record<MessageType, PerSpeaker<number>>
+  const chars = zero()
+  const textCount = zero()
+  const lateNight = zero()
+  const counts = zero()
+  const replies: PerSpeaker<number[]> = { me: [], partner: [] }
+  const replyBuckets: ReplyBucket[] = replyBucketDefs.map(({ label }) => ({ label, mine: 0, partner: 0 }))
+  const sessionStarters = zero()
+  const sessionEnders = zero()
+  let sessions = 0
+  let longestSession: SessionInfo | null = null
+  let currentSession: SessionInfo | null = null
+
+  const closeSession = (session: SessionInfo | null) => {
+    if (!session) return
+    sessionEnders[session.ender] += 1
+    if (!longestSession || session.count > longestSession.count) longestSession = session
+  }
+
+  sorted.forEach((message, index) => {
+    const speaker = message.speaker
+    counts[speaker] += 1
+    const hour = Number(message.time.slice(0, 2))
+    const hourStat = hourlyAll[hour]
+    if (hourStat) {
+      hourStat.total += 1
+      hourStat[speaker === 'me' ? 'mine' : 'partner'] += 1
+    }
+    const weekdayRow = (weekdayIndex(message.date) + 6) % 7
+    weekHour[weekdayRow][hour] += 1
+    weekday[weekdayRow].total += 1
+    weekday[weekdayRow][speaker === 'me' ? 'mine' : 'partner'] += 1
+    types[message.type][speaker] += 1
+    if (message.type === 'text') {
+      chars[speaker] += [...message.content].length
+      textCount[speaker] += 1
+    }
+    if (hour < 5) lateNight[speaker] += 1
+
+    const previous = sorted[index - 1]
+    const gapMinutes = previous ? (message.ts - previous.ts) / 60_000 : Infinity
+    if (gapMinutes >= SESSION_GAP_MINUTES) {
+      closeSession(currentSession)
+      sessions += 1
+      sessionStarters[speaker] += 1
+      currentSession = { startId: message.id, startTs: message.ts, endTs: message.ts, count: 1, starter: speaker, ender: speaker }
+    } else if (currentSession) {
+      currentSession.count += 1
+      currentSession.endTs = message.ts
+      currentSession.ender = speaker
+      if (previous && previous.speaker !== speaker) {
+        replies[speaker].push(gapMinutes)
+        const bucketIndex = replyBucketDefs.findIndex((bucket) => gapMinutes < bucket.max)
+        replyBuckets[bucketIndex][speaker === 'me' ? 'mine' : 'partner'] += 1
+      }
+    }
+  })
+  closeSession(currentSession)
+
+  const peakDay = activeDaily.reduce<DailyStat | null>((peak, day) => (!peak || day.total > peak.total ? day : peak), null)
+  const activeHour = hourlyAll.reduce<HourlyStat | null>((peak, hour) => (hour.total && (!peak || hour.total > peak.total) ? hour : peak), null)
+
+  const longestStreak = { days: 0, start: '', end: '' }
+  const longestSilence = { days: 0, start: '', end: '' }
+  let streakStart = ''
+  let streakLength = 0
+  activeDaily.forEach((day, index) => {
+    const previous = activeDaily[index - 1]
+    const gap = previous ? daysBetween(previous.date, day.date) : 0
+    if (previous && gap === 1) {
+      streakLength += 1
+    } else {
+      streakStart = day.date
+      streakLength = 1
+    }
+    if (streakLength > longestStreak.days) Object.assign(longestStreak, { days: streakLength, start: streakStart, end: day.date })
+    if (previous && gap - 1 > longestSilence.days) {
+      Object.assign(longestSilence, { days: gap - 1, start: addDays(previous.date, 1), end: addDays(day.date, -1) })
+    }
+  })
+
+  return {
+    totalMessages,
+    mine: counts.me,
+    partner: counts.partner,
+    mineRatio: totalMessages ? Math.round((counts.me / totalMessages) * 100) : 0,
+    partnerRatio: totalMessages ? 100 - Math.round((counts.me / totalMessages) * 100) : 0,
+    activeDays: activeDaily.length,
+    spanDays: daily.length,
+    averagePerDay: activeDaily.length ? Math.round(totalMessages / activeDaily.length) : 0,
+    rangeStart: start,
+    rangeEnd: end,
+    daily,
+    hourly: hourlyAll,
+    weekHour,
+    weekday,
+    peakDay,
+    activeHour,
+    activeHourLabel: activeHour ? `${activeHour.label}–${pad((activeHour.hour + 1) % 24)}:00` : '暂无数据',
+    longestStreak,
+    longestSilence,
+    lateNight,
+    replyMedian: { me: median(replies.me), partner: median(replies.partner) },
+    replyBuckets,
+    sessions,
+    sessionStarters,
+    sessionEnders,
+    longestSession,
+    avgLength: {
+      me: textCount.me ? Math.round((chars.me / textCount.me) * 10) / 10 : 0,
+      partner: textCount.partner ? Math.round((chars.partner / textCount.partner) * 10) / 10 : 0,
+    },
+    chars,
+    types,
+    recentMessages: sorted.slice(-6).reverse(),
+  }
+}
+
+/* -------------------------------- language ------------------------------- */
+
+const STOPWORDS = new Set(
+  (
+    '我们 你们 他们 她们 它们 这个 那个 一个 什么 怎么 为什么 就是 还是 然后 可以 没有 不是 知道 觉得 现在 已经 因为 所以 但是 如果 这样 那样 ' +
+    '自己 一下 一样 这么 那么 这里 那里 时候 的话 还有 而且 或者 不过 只是 真的 有点 一点 一些 有些 起来 出来 过来 回来 这些 那些 什么样 ' +
+    '应该 可能 不会 不能 不要 没事 还在 就好 好像 感觉 其实 反正 估计 确实 只有 是不是 有没有 要不 要是 东西 事情 问题 怎么样 那边 这边'
+  ).split(/\s+/),
+)
+
+const EMOJI_EXCLUDE = new Set(['[图片]', '[语音]', '[视频]', '[动画表情]', '[表情]', '[链接]', '[文件]', '[位置]', '[系统消息]', '[红包]', '[转账]'])
+const emojiPattern = /\[[一-龥a-zA-Z]{1,5}\]|\p{Extended_Pictographic}/gu
+
+export const PHRASES: Array<{ label: string; pattern: RegExp }> = [
+  { label: '晚安', pattern: /晚安/ },
+  { label: '早安', pattern: /早安|早上好|早呀/ },
+  { label: '想你', pattern: /想你/ },
+  { label: '爱你', pattern: /爱你|love you/i },
+  { label: '喜欢你', pattern: /喜欢你/ },
+  { label: '抱抱', pattern: /抱抱/ },
+  { label: '宝宝 / 宝贝', pattern: /宝宝|宝贝/ },
+  { label: '哈哈', pattern: /哈哈/ },
+  { label: '辛苦了', pattern: /辛苦/ },
+  { label: '对不起', pattern: /对不起|抱歉|sorry/i },
+  { label: '谢谢', pattern: /谢谢|感谢/ },
+]
+
+type Segmenter = { segment: (input: string) => Iterable<{ segment: string; isWordLike?: boolean }> }
+
+function createSegmenter(): Segmenter | null {
+  const intl = Intl as unknown as { Segmenter?: new (locale: string, options: { granularity: 'word' }) => Segmenter }
+  return intl.Segmenter ? new intl.Segmenter('zh-CN', { granularity: 'word' }) : null
+}
+
+function tokenize(text: string, segmenter: Segmenter | null) {
+  const clean = text.replace(emojiPattern, ' ').replace(/https?:\/\/\S+/g, ' ')
+  const tokens: string[] = []
+  if (segmenter) {
+    for (const part of segmenter.segment(clean)) {
+      if (part.isWordLike === false) continue
+      tokens.push(part.segment)
+    }
+  } else {
+    // Fallback: CJK bigrams + latin words
+    const runs = clean.match(/[一-龥]+|[a-zA-Z]{2,}/g) ?? []
+    runs.forEach((run) => {
+      if (/^[a-zA-Z]+$/.test(run)) tokens.push(run)
+      else for (let index = 0; index < run.length - 1; index += 1) tokens.push(run.slice(index, index + 2))
+    })
+  }
+  return tokens
+    .map((token) => token.trim().toLowerCase())
+    .map((token) => (/^(.)\1+$/u.test(token) ? token.slice(0, 1).repeat(2) : token))
+    .filter((token) => [...token].length >= 2 && !STOPWORDS.has(token) && !/^[\d.:%]+$/.test(token))
+}
+
+function rankDistinct(stats: KeywordStat[], speaker: Speaker) {
+  return stats
+    .filter((stat) => (speaker === 'me' ? stat.mine : stat.partner) >= 3)
+    .map((stat) => {
+      const own = speaker === 'me' ? stat.mine : stat.partner
+      const share = own / stat.count
+      return { stat, score: own * share * share }
+    })
+    .filter(({ stat }) => (speaker === 'me' ? stat.mine : stat.partner) / stat.count >= 0.55)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 10)
+    .map(({ stat }) => stat)
+}
+
+export function buildLanguage(messages: ChatMessage[]): LanguageAnalytics {
+  const segmenter = createSegmenter()
+  const words = new Map<string, KeywordStat>()
+  const emojis = new Map<string, KeywordStat>()
+  const phrases: PhraseStat[] = PHRASES.map(({ label }) => ({ label, mine: 0, partner: 0, firstDate: '', firstMessageId: '' }))
+  const longest: PerSpeaker<ChatMessage | null> = { me: null, partner: null }
+
+  const bump = (map: Map<string, KeywordStat>, word: string, speaker: Speaker) => {
+    const stat = map.get(word) ?? { word, count: 0, mine: 0, partner: 0 }
+    stat.count += 1
+    stat[speaker === 'me' ? 'mine' : 'partner'] += 1
+    map.set(word, stat)
+  }
+
+  messages.forEach((message) => {
+    const { content, speaker } = message
+    for (const match of content.matchAll(emojiPattern)) {
+      if (!EMOJI_EXCLUDE.has(match[0])) bump(emojis, match[0], speaker)
+    }
+    if (message.type !== 'text') return
+
+    PHRASES.forEach(({ pattern }, index) => {
+      if (!pattern.test(content)) return
+      const phrase = phrases[index]
+      phrase[speaker === 'me' ? 'mine' : 'partner'] += 1
+      if (!phrase.firstDate) {
+        phrase.firstDate = message.date
+        phrase.firstMessageId = message.id
+      }
+    })
+
+    const length = [...content].length
+    const current = longest[speaker]
+    if (!current || length > [...current.content].length) longest[speaker] = message
+
+    new Set(tokenize(content, segmenter)).forEach((token) => bump(words, token, speaker))
+  })
+
+  const allWords = [...words.values()].sort((a, b) => b.count - a.count)
+  return {
+    topWords: allWords.slice(0, 48),
+    myWords: rankDistinct(allWords, 'me'),
+    partnerWords: rankDistinct(allWords, 'partner'),
+    phrases: phrases.sort((a, b) => b.mine + b.partner - (a.mine + a.partner)),
+    emojis: [...emojis.values()].sort((a, b) => b.count - a.count).slice(0, 12),
+    longest,
+  }
+}
+
+/* ------------------------------- milestones ------------------------------ */
+
+const COUNT_MARKS = [520, 1314, 10000, 52000, 100000, 131400]
+
+function lateNightScore(message: ChatMessage) {
+  const minutes = Number(message.time.slice(0, 2)) * 60 + Number(message.time.slice(3, 5))
+  return minutes < 300 ? minutes : -1
+}
+
+export function buildMilestones(messages: ChatMessage[], analytics: ChatAnalytics, profile: Profile): Milestone[] {
+  if (!messages.length) return []
+  const milestones: Milestone[] = []
+  const name = (speaker: Speaker) => (speaker === 'me' ? profile.myName : profile.partnerName)
+  const first = messages[0]
+  const last = messages[messages.length - 1]
+
+  milestones.push({
+    id: 'first',
+    kind: 'first',
+    date: first.date,
+    title: '故事从这一句开始',
+    detail: `${name(first.speaker)} 在 ${first.time} 发出了档案里的第一条消息`,
+    quote: first.content,
+    speaker: first.speaker,
+    messageId: first.id,
+  })
+
+  if (profile.anniversary) {
+    const marks: Array<[number, string]> = [[0, '在一起的那一天'], [99, '在一起第 100 天'], [364, '在一起一周年'], [519, '在一起第 520 天'], [729, '在一起两周年'], [999, '在一起第 1000 天']]
+    marks.forEach(([offset, title]) => {
+      const date = addDays(profile.anniversary, offset)
+      if (date < first.date || date > last.date) return
+      const message = messages.find((item) => item.date >= date)
+      milestones.push({
+        id: `anniversary-${offset}`,
+        kind: 'anniversary',
+        date,
+        title,
+        detail: message && message.date === date ? `这一天你们聊了 ${messages.filter((item) => item.date === date).length} 条` : '这一天档案里很安静，也许你们正在一起',
+        messageId: message?.date === date ? message.id : undefined,
+      })
+    })
+  }
+
+  COUNT_MARKS.forEach((mark) => {
+    const message = messages[mark - 1]
+    if (!message) return
+    milestones.push({
+      id: `count-${mark}`,
+      kind: 'count',
+      date: message.date,
+      title: `第 ${mark.toLocaleString('zh-CN')} 条消息`,
+      detail: `由 ${name(message.speaker)} 发出`,
+      quote: message.content,
+      speaker: message.speaker,
+      messageId: message.id,
+    })
+  })
+
+  if (analytics.peakDay) {
+    const firstOfDay = messages.find((message) => message.date === analytics.peakDay?.date)
+    milestones.push({
+      id: 'peak',
+      kind: 'peak',
+      date: analytics.peakDay.date,
+      title: '话最多的一天',
+      detail: `一天里来回了 ${analytics.peakDay.total.toLocaleString('zh-CN')} 条消息`,
+      messageId: firstOfDay?.id,
+    })
+  }
+
+  if (analytics.longestStreak.days > 1) {
+    const message = messages.find((item) => item.date === analytics.longestStreak.start)
+    milestones.push({
+      id: 'streak',
+      kind: 'streak',
+      date: analytics.longestStreak.start,
+      title: `连续 ${analytics.longestStreak.days} 天没有断过`,
+      detail: `从 ${analytics.longestStreak.start} 到 ${analytics.longestStreak.end}，每天都有对话`,
+      messageId: message?.id,
+    })
+  }
+
+  if (analytics.longestSilence.days >= 2) {
+    const message = messages.find((item) => item.date > analytics.longestSilence.end)
+    milestones.push({
+      id: 'silence',
+      kind: 'silence',
+      date: analytics.longestSilence.start,
+      title: `安静了 ${analytics.longestSilence.days} 天`,
+      detail: '档案里最长的一段空白，之后由这条消息打破',
+      quote: message?.content,
+      speaker: message?.speaker,
+      messageId: message?.id,
+    })
+  }
+
+  const session = analytics.longestSession
+  if (session) {
+    const start = messages.find((message) => message.id === session.startId)
+    const minutes = Math.round((session.endTs - session.startTs) / 60_000)
+    milestones.push({
+      id: 'session',
+      kind: 'session',
+      date: start?.date ?? '',
+      title: '聊得最久的一次',
+      detail: `${session.count.toLocaleString('zh-CN')} 条消息，持续 ${minutes >= 60 ? `${Math.floor(minutes / 60)} 小时 ${minutes % 60} 分` : `${minutes} 分钟`}，由 ${name(session.starter)} 开启`,
+      quote: start?.content,
+      speaker: start?.speaker,
+      messageId: session.startId,
+    })
+  }
+
+  const latest = messages.reduce<ChatMessage | null>((best, message) => {
+    const score = lateNightScore(message)
+    if (score < 0) return best
+    return !best || score > lateNightScore(best) ? message : best
+  }, null)
+  if (latest) {
+    milestones.push({
+      id: 'latenight',
+      kind: 'latenight',
+      date: latest.date,
+      title: `最晚的一次聊天 · ${latest.time}`,
+      detail: `${name(latest.speaker)} 还没睡`,
+      quote: latest.content,
+      speaker: latest.speaker,
+      messageId: latest.id,
+    })
+  }
+
+  const phraseTargets: Array<[string, RegExp]> = [['第一次说「晚安」', /晚安/], ['第一次说「想你」', /想你/], ['第一次说「喜欢你」或「爱你」', /喜欢你|爱你/]]
+  phraseTargets.forEach(([title, pattern], index) => {
+    const message = messages.find((item) => item.type === 'text' && pattern.test(item.content))
+    if (!message) return
+    milestones.push({
+      id: `phrase-${index}`,
+      kind: 'phrase',
+      date: message.date,
+      title,
+      detail: `${name(message.speaker)} 先说出口`,
+      quote: message.content,
+      speaker: message.speaker,
+      messageId: message.id,
+    })
+  })
+
+  return milestones.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))
+}
