@@ -1,8 +1,10 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import { wechatExtractorPlugin } from './server/wechatExtractor'
 
 export default defineConfig({
-  plugins: [react()],
+  // The WeChat extractor only exists while `npm run dev` / `npm run preview` is running locally.
+  plugins: [react(), wechatExtractorPlugin()],
   build: {
     // recharts alone is ~550 kB minified; it is split into its own cached chunk
     chunkSizeWarningLimit: 600,

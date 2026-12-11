@@ -1,0 +1,418 @@
+/**
+ * Reads the decrypted WeChat 4.x databases that JunHaiChatExport leaves behind
+ * (`<install>/dist/decrypted/{contact,session,message}/*.db`) and turns one
+ * private chat into the JSON shape the browser importer already understands.
+ *
+ * Runs only inside the local Vite dev / preview server; nothing is sent anywhere.
+ */
+import { createHash } from 'node:crypto'
+import { existsSync, readdirSync, statSync } from 'node:fs'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { join, resolve } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { zstdDecompressSync } from 'node:zlib'
+import type { Plugin } from 'vite'
+
+/* ------------------------------ locate data ------------------------------ */
+
+const DEFAULT_ROOTS = [
+  process.env.WECHAT_DECRYPTED_DIR,
+  'D:/Program Files/JunHaiChatExport',
+  'C:/Program Files/JunHaiChatExport',
+  'C:/Program Files (x86)/JunHaiChatExport',
+  process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, 'Programs', 'JunHaiChatExport'),
+].filter((value): value is string => Boolean(value))
+
+function isDecryptedDir(dir: string) {
+  return existsSync(join(dir, 'contact', 'contact.db')) && existsSync(join(dir, 'message'))
+}
+
+/** Accepts the install folder, its `dist` folder or `dist/decrypted` itself. */
+export function resolveDecryptedDir(input?: string) {
+  const roots = input?.trim() ? [input.trim()] : DEFAULT_ROOTS
+  for (const root of roots) {
+    for (const candidate of [root, join(root, 'decrypted'), join(root, 'dist', 'decrypted')]) {
+      const dir = resolve(candidate)
+      if (isDecryptedDir(dir)) return dir
+    }
+  }
+  return null
+}
+
+function messageDbFiles(dir: string) {
+  return readdirSync(join(dir, 'message'))
+    .filter((name) => /^message_\d+\.db$/.test(name))
+    .sort((a, b) => Number(a.match(/\d+/)![0]) - Number(b.match(/\d+/)![0]))
+    .map((name) => join(dir, 'message', name))
+}
+
+function openReadOnly(file: string) {
+  return new DatabaseSync(file, { readOnly: true })
+}
+
+function tableName(username: string) {
+  return `Msg_${createHash('md5').update(username).digest('hex')}`
+}
+
+/** The last time JunHaiChatExport refreshed its decrypted copy. */
+function decryptedAt(dir: string) {
+  const marker = join(dir, '.cache', 'decrypt.json')
+  const files = existsSync(marker) ? [marker] : messageDbFiles(dir)
+  const latest = Math.max(0, ...files.map((file) => statSync(file).mtimeMs))
+  return latest ? new Date(latest).toISOString() : null
+}
+
+/* -------------------------------- sessions ------------------------------- */
+
+const SPECIAL_USERNAMES = new Set([
+  'filehelper', 'weixin', 'fmessage', 'medianote', 'floatbottle', 'qmessage', 'qqmail', 'tmessage',
+  'newsapp', 'notifymessage', 'brandsessionholder', 'brandservicesessionholder', 'opencustomerservicemsg',
+  'qqsafe', 'mphelper', 'notification_messages', 'exmail_tool', 'blogapp', 'voip', 'voipapp', 'lbsapp',
+])
+
+function isPrivateChat(username: string) {
+  return Boolean(username)
+    && !username.endsWith('@chatroom')
+    && !username.startsWith('gh_')
+    && !username.startsWith('@')
+    && !username.includes('@placeholder')
+    && !SPECIAL_USERNAMES.has(username)
+}
+
+interface ContactRow {
+  username: string
+  remark: string | null
+  nick_name: string | null
+  alias: string | null
+}
+
+function loadContacts(dir: string) {
+  const db = openReadOnly(join(dir, 'contact', 'contact.db'))
+  try {
+    const rows = db.prepare('SELECT username, remark, nick_name, alias FROM contact').all() as unknown as ContactRow[]
+    return new Map(rows.map((row) => [row.username, row]))
+  } finally {
+    db.close()
+  }
+}
+
+function displayName(username: string, contact?: ContactRow) {
+  return contact?.remark?.trim() || contact?.nick_name?.trim() || contact?.alias?.trim() || username
+}
+
+export interface WeChatSession {
+  username: string
+  name: string
+  remark: string
+  nickname: string
+  /** Approximate: each database's AUTOINCREMENT counter, summed. Deleted messages are still counted. */
+  approxCount: number
+  /** Unix seconds of the latest message, if known. */
+  lastTime: number
+}
+
+export interface SessionListing {
+  dir: string
+  decryptedAt: string | null
+  sessions: WeChatSession[]
+}
+
+const sessionCache = new Map<string, { key: string; listing: SessionListing }>()
+
+/** Cheap to compute: reads `sqlite_sequence` instead of counting every table. */
+export function listSessions(dir: string): SessionListing {
+  const files = messageDbFiles(dir)
+  const cacheKey = files.map((file) => `${file}:${statSync(file).mtimeMs}`).join('|')
+  const cached = sessionCache.get(dir)
+  if (cached?.key === cacheKey) return cached.listing
+
+  const counts = new Map<string, number>()
+  for (const file of files) {
+    const db = openReadOnly(file)
+    try {
+      const rows = db.prepare("SELECT name, seq FROM sqlite_sequence WHERE name LIKE 'Msg\\_%' ESCAPE '\\'").all() as Array<{ name: string; seq: number }>
+      for (const row of rows) counts.set(row.name, (counts.get(row.name) ?? 0) + Number(row.seq))
+    } finally {
+      db.close()
+    }
+  }
+
+  const lastTimes = new Map<string, number>()
+  const sessionDb = join(dir, 'session', 'session.db')
+  if (existsSync(sessionDb)) {
+    const db = openReadOnly(sessionDb)
+    try {
+      const rows = db.prepare('SELECT username, last_timestamp FROM SessionTable').all() as Array<{ username: string; last_timestamp: number }>
+      for (const row of rows) lastTimes.set(row.username, Number(row.last_timestamp) || 0)
+    } finally {
+      db.close()
+    }
+  }
+
+  const contacts = loadContacts(dir)
+  const candidates = new Set([...contacts.keys(), ...lastTimes.keys()])
+  const sessions: WeChatSession[] = []
+  for (const username of candidates) {
+    if (!isPrivateChat(username)) continue
+    const approxCount = counts.get(tableName(username)) ?? 0
+    if (!approxCount) continue
+    const contact = contacts.get(username)
+    sessions.push({
+      username,
+      name: displayName(username, contact),
+      remark: contact?.remark?.trim() ?? '',
+      nickname: contact?.nick_name?.trim() ?? '',
+      approxCount,
+      lastTime: lastTimes.get(username) ?? 0,
+    })
+  }
+  sessions.sort((a, b) => b.lastTime - a.lastTime || b.approxCount - a.approxCount)
+
+  const listing = { dir, decryptedAt: decryptedAt(dir), sessions }
+  sessionCache.set(dir, { key: cacheKey, listing })
+  return listing
+}
+
+/* -------------------------------- messages ------------------------------- */
+
+interface RawMessage {
+  local_id: number
+  local_type: number | bigint
+  sort_seq: number | bigint
+  create_time: number
+  sender: string | null
+  message_content: string | Uint8Array | null
+  WCDB_CT_message_content: number | null
+}
+
+/** Type codes the browser importer maps: 1 text, 3 image, 34 voice, 43 video, 47 sticker, 49 link, 50 call. */
+type TypeCode = '1' | '3' | '34' | '43' | '47' | '49' | '50'
+
+export interface ExtractedMessage {
+  timestamp: number
+  sender: string
+  isMe: boolean
+  type: TypeCode
+  content: string
+}
+
+function decodeContent(row: RawMessage) {
+  const value = row.message_content
+  if (value === null || value === undefined) return ''
+  if (typeof value === 'string') return value
+  const bytes = Buffer.from(value)
+  if (row.WCDB_CT_message_content === 4) {
+    try {
+      return zstdDecompressSync(bytes).toString('utf8')
+    } catch {
+      // fall through: treat as plain bytes
+    }
+  }
+  return bytes.toString('utf8')
+}
+
+function decodeEntities(text: string) {
+  return text
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec: string) => String.fromCodePoint(Number(dec)))
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&')
+}
+
+function xmlTag(xml: string, tag: string) {
+  const match = xml.match(new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`))
+  return match ? decodeEntities(match[1]).trim() : ''
+}
+
+function xmlAttr(xml: string, attr: string) {
+  const match = xml.match(new RegExp(`\\s${attr}="([^"]*)"`))
+  return match ? decodeEntities(match[1]).trim() : ''
+}
+
+const APP_LABELS: Record<number, string> = {
+  3: '音乐',
+  4: '分享',
+  5: '链接',
+  6: '文件',
+  19: '聊天记录',
+  24: '收藏',
+  33: '小程序',
+  36: '小程序',
+  40: '聊天记录',
+  51: '视频号',
+  53: '接龙',
+  63: '直播',
+  2000: '转账',
+  2001: '红包',
+}
+
+/** Turns one raw row into the importer's shape, or null for system notices. */
+function describe(localType: bigint, raw: string): { type: TypeCode; content: string } | null {
+  const base = Number(localType & 0xffffffffn)
+  switch (base) {
+    case 1:
+      return { type: '1', content: raw }
+    case 3:
+      return { type: '3', content: '[图片]' }
+    case 34:
+      return { type: '34', content: '[语音]' }
+    case 43:
+      return { type: '43', content: '[视频]' }
+    case 47:
+      return { type: '47', content: '[表情]' }
+    case 42: {
+      const name = xmlAttr(raw, 'nickname')
+      return { type: '49', content: name ? `[名片] ${name}` : '[名片]' }
+    }
+    case 48: {
+      const place = xmlAttr(raw, 'poiname') || xmlAttr(raw, 'label')
+      return { type: '49', content: place ? `[位置] ${place}` : '[位置]' }
+    }
+    case 50: {
+      const detail = xmlTag(raw, 'msg')
+      return { type: '50', content: detail ? `[通话] ${detail}` : '[通话]' }
+    }
+    case 49: {
+      const subType = Number(localType >> 32n) || Number(xmlTag(raw, 'type')) || 0
+      const title = xmlTag(raw, 'title')
+      if (subType === 57) return title ? { type: '1', content: title } : null // quoted reply: the title is the typed text
+      if (subType === 62) return null // 拍一拍 is a system notice
+      if (subType === 8) return { type: '47', content: '[表情]' }
+      const label = APP_LABELS[subType] ?? '链接'
+      const usable = title && !title.includes('当前微信版本不支持') ? title : ''
+      return { type: '49', content: usable ? `[${label}] ${usable}` : `[${label}]` }
+    }
+    case 10000:
+    case 10002:
+      return null
+    default:
+      return { type: '49', content: '[其他消息]' }
+  }
+}
+
+export interface ExtractResult {
+  session: { name: string; username: string; source: string; decryptedAt: string | null }
+  stats: { databases: number; rows: number; skipped: number }
+  messages: ExtractedMessage[]
+}
+
+export function extractChat(dir: string, username: string): ExtractResult {
+  if (!isPrivateChat(username)) throw new Error('只支持一对一的私聊会话')
+  const table = tableName(username)
+  const contacts = loadContacts(dir)
+  const partnerName = displayName(username, contacts.get(username))
+  const collected: Array<ExtractedMessage & { order: bigint }> = []
+  let databases = 0
+  let rows = 0
+  let skipped = 0
+
+  for (const file of messageDbFiles(dir)) {
+    const db = openReadOnly(file)
+    try {
+      const exists = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table)
+      if (!exists) continue
+      databases += 1
+      const statement = db.prepare(`
+        SELECT m.local_id, CAST(m.local_type AS TEXT) AS local_type, CAST(m.sort_seq AS TEXT) AS sort_seq,
+               m.create_time, n.user_name AS sender, m.message_content, m.WCDB_CT_message_content
+        FROM "${table}" AS m
+        LEFT JOIN Name2Id AS n ON n.rowid = m.real_sender_id
+      `)
+      for (const row of statement.iterate() as unknown as Iterable<RawMessage>) {
+        rows += 1
+        const sender = row.sender ?? ''
+        if (!sender) {
+          skipped += 1 // rows without a sender are system notices
+          continue
+        }
+        let content = decodeContent(row)
+        // Some clients prefix the sender id even in private chats.
+        if (content.startsWith(`${sender}:\n`)) content = content.slice(sender.length + 2)
+        const described = describe(BigInt(row.local_type), content)
+        if (!described || !described.content.trim()) {
+          skipped += 1
+          continue
+        }
+        const isMe = sender !== username
+        collected.push({
+          timestamp: Number(row.create_time),
+          sender: isMe ? '我' : partnerName,
+          isMe,
+          type: described.type,
+          content: described.content,
+          order: BigInt(row.sort_seq),
+        })
+      }
+    } finally {
+      db.close()
+    }
+  }
+
+  if (!databases) throw new Error('没有在解密数据库中找到这个会话的消息表')
+  collected.sort((a, b) => a.timestamp - b.timestamp || (a.order < b.order ? -1 : a.order > b.order ? 1 : 0))
+  return {
+    session: { name: partnerName, username, source: 'wechat-db', decryptedAt: decryptedAt(dir) },
+    stats: { databases, rows, skipped },
+    messages: collected.map(({ order: _order, ...message }) => message),
+  }
+}
+
+/* ------------------------------ vite plugin ------------------------------ */
+
+function sendJson(res: ServerResponse, status: number, body: unknown) {
+  res.statusCode = status
+  res.setHeader('Content-Type', 'application/json; charset=utf-8')
+  res.setHeader('Cache-Control', 'no-store')
+  res.end(JSON.stringify(body))
+}
+
+/** Refuses requests sent by other websites open in the same browser. */
+function isSameOrigin(req: IncomingMessage) {
+  const origin = req.headers.origin
+  if (!origin) return true
+  try {
+    return new URL(origin).host === req.headers.host
+  } catch {
+    return false
+  }
+}
+
+function handle(req: IncomingMessage, res: ServerResponse) {
+  if (req.method !== 'GET') return sendJson(res, 405, { error: '只支持 GET 请求' })
+  if (!isSameOrigin(req)) return sendJson(res, 403, { error: '拒绝跨站请求' })
+  const url = new URL(req.url ?? '/', 'http://localhost')
+  const dir = resolveDecryptedDir(url.searchParams.get('dir') ?? undefined)
+  if (!dir) {
+    return sendJson(res, 404, {
+      error: '没有找到解密后的微信数据库。请先在 JunHaiChatExport 中完成一次解密，并填写它的安装目录（或 dist/decrypted 目录）。',
+    })
+  }
+  try {
+    if (url.pathname === '/sessions') return sendJson(res, 200, listSessions(dir))
+    if (url.pathname === '/extract') {
+      const username = url.searchParams.get('username') ?? ''
+      if (!username) return sendJson(res, 400, { error: '缺少会话 username' })
+      return sendJson(res, 200, extractChat(dir, username))
+    }
+    return sendJson(res, 404, { error: '未知接口' })
+  } catch (error) {
+    return sendJson(res, 500, { error: error instanceof Error ? error.message : '读取微信数据库失败' })
+  }
+}
+
+export function wechatExtractorPlugin(): Plugin {
+  return {
+    name: 'local-wechat-extractor',
+    configureServer(server) {
+      server.middlewares.use('/api/wechat', handle)
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use('/api/wechat', handle)
+    },
+  }
+}
+

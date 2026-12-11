@@ -180,8 +180,10 @@ function App() {
       } else {
         showToast(`已识别 ${formatNumber(parsed.detectedRows)} 条源记录`)
       }
+      return { parsed, roles: inferredRoles }
     } catch (error) {
       showToast(error instanceof Error ? error.message : '文件读取失败，请换一个文件重试')
+      return null
     }
   }
 
@@ -227,18 +229,30 @@ function App() {
     })
   }
 
-  const handleLoadAnalysis = () => {
-    if (!importResult?.messages.length) return
-    const mapped = sortMessages(applyParticipantRoles(importResult.messages, roleMap))
+  const loadIntoWorkbench = (result: ChatImportResult, roles: Record<string, Speaker>) => {
+    if (!result.messages.length) return
+    const mapped = sortMessages(applyParticipantRoles(result.messages, roles))
     setMessages(mapped)
     if (isDemo && profile.anniversary === demoProfile.anniversary) setProfile((current) => ({ ...current, anniversary: '' }))
-    setSourceName(importResult.fileName)
+    setSourceName(result.fileName)
     setIsDemo(false)
     setRange('all')
     setView('overview')
-    void saveArchive({ messages: mapped, sourceName: importResult.fileName, savedAt: new Date().toISOString() })
+    void saveArchive({ messages: mapped, sourceName: result.fileName, savedAt: new Date().toISOString() })
       .then(() => showToast(`已载入并在本地保存 ${formatNumber(mapped.length)} 条消息`))
       .catch(() => showToast(`已载入 ${formatNumber(mapped.length)} 条消息（浏览器未能保存，刷新后需重新导入）`))
+  }
+
+  const handleLoadAnalysis = () => {
+    if (importResult) loadIntoWorkbench(importResult, roleMap)
+  }
+
+  /** One-click path: go straight to the workbench when both sides were identified, otherwise stay to review. */
+  const handleWeChatExtracted = (text: string, fileName: string) => {
+    const outcome = handleImportText(text, fileName)
+    if (!outcome || outcome.parsed.status === 'error') return
+    const assigned = Object.values(outcome.roles)
+    if (assigned.includes('me') && assigned.includes('partner')) loadIntoWorkbench(outcome.parsed, outcome.roles)
   }
 
   const handleExport = () => {
@@ -338,6 +352,7 @@ function App() {
             names={{ me: profile.myName, partner: profile.partnerName }}
             onDraftTextChange={setDraftText}
             onFileSelected={handleFileSelected}
+            onWeChatExtracted={handleWeChatExtracted}
             onParseDraft={handleParseDraft}
             onLoadDemo={handleLoadDemoSource}
             onRoleChange={handleRoleChange}

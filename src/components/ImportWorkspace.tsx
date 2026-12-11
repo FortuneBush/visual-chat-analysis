@@ -18,6 +18,7 @@ import {
 import { useRef, useState, type ChangeEvent, type DragEvent } from 'react'
 import { formatSourceFormat } from '../lib/importer'
 import type { ChatImportResult, Speaker } from '../types'
+import WeChatExtractPanel from './WeChatExtractPanel'
 
 interface ImportWorkspaceProps {
   draftText: string
@@ -27,6 +28,7 @@ interface ImportWorkspaceProps {
   names: { me: string; partner: string }
   onDraftTextChange: (text: string) => void
   onFileSelected: (file: File) => void | Promise<void>
+  onWeChatExtracted: (text: string, fileName: string) => void
   onParseDraft: () => void
   onLoadDemo: () => void
   onRoleChange: (sender: string, role: Speaker | '') => void
@@ -71,6 +73,7 @@ export default function ImportWorkspace({
   names,
   onDraftTextChange,
   onFileSelected,
+  onWeChatExtracted,
   onParseDraft,
   onLoadDemo,
   onRoleChange,
@@ -111,7 +114,7 @@ export default function ImportWorkspace({
         <div>
           <div className="eyebrow"><Database size={14} aria-hidden="true" /> 数据入口 · SOURCE BUILDER</div>
           <h1>先把聊天记录，变成一份干净的源数据。</h1>
-          <p>选择一份微信导出文件，浏览器会在本地完成识别、拆行和字段标准化。原始内容不会离开当前设备。</p>
+          <p>从本机微信一键提取，或选择一份导出文件，识别、拆行和字段标准化都在本地完成。原始内容不会离开当前设备。</p>
         </div>
         <div className="import-privacy-lockup">
           <ShieldCheck size={19} aria-hidden="true" />
@@ -129,6 +132,8 @@ export default function ImportWorkspace({
         <ArrowRight className="import-step-arrow" size={16} aria-hidden="true" />
         <div className={`import-step ${canLoad && roleAssignedCount > 0 ? 'active' : ''}`}><span>03</span><strong>生成档案</strong><small>进入分析工作台</small></div>
       </section>
+
+      <WeChatExtractPanel onExtracted={onWeChatExtracted} />
 
       <section className="import-grid">
         <article className="panel import-input-panel">
