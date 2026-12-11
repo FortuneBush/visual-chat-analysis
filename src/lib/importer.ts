@@ -319,11 +319,12 @@ function parseCsvMessages(text: string): ParseOutput {
         date: findColumn(headers, [/^日期$/, /^date$/, /^day$/]),
         time: findColumn(headers, [/^时间$/, /^time$/]),
         sender: findColumn(headers, [/^sender$/, /^发送者$/, /^发言人$/, /^发送人$/, /^speaker$/, /^from$/, /^remark$/, /^备注$/, /^nickname$/, /^昵称$/, /^name$/]),
+        senderFallbacks: [/^remark$/, /^备注$/, /^nickname$/, /^昵称$/, /^name$/, /^talker$/].map((pattern) => findColumn(headers, [pattern])).filter((index) => index >= 0),
         content: findColumn(headers, [/^strcontent$/, /^content$/, /^内容$/, /^消息内容$/, /^message$/, /^消息$/, /^text$/, /^msg$/]),
         isMe: findColumn(headers, [/^issender$/, /^isme$/, /^isself$/, /^是否发送者$/, /^是否自己$/, /^我发送$/]),
         type: findColumn(headers, [/^type$/, /^类型$/, /^消息类型$/, /^msgtype$/]),
       }
-    : { datetime: -1, date: 0, time: 1, sender: 2, content: 3, isMe: -1, type: -1 }
+    : { datetime: -1, date: 0, time: 1, sender: 2, senderFallbacks: [] as number[], content: 3, isMe: -1, type: -1 }
 
   if (columns.content < 0) {
     addDiagnostic(diagnostics, 'error', 'CSV 中没有找到消息内容列（content / 内容 / StrContent）。')
@@ -337,7 +338,8 @@ function parseCsvMessages(text: string): ParseOutput {
       ?? parseDateTime(cell(columns.date))
     const isMe = columns.isMe >= 0 ? cell(columns.isMe) : undefined
     // In WeChat backups the nickname column names the contact on every row, so trust IsSender first.
-    const sender = isMe !== undefined && isTruthyFlag(isMe) ? '我' : cell(columns.sender) || (isMe !== undefined ? '对方' : '')
+    const namedSender = [columns.sender, ...columns.senderFallbacks].map(cell).find(Boolean) ?? ''
+    const sender = isMe !== undefined && isTruthyFlag(isMe) ? '我' : namedSender || (isMe !== undefined ? '对方' : '')
     const explicitType = cell(columns.type)
     if (WECHAT_TYPE_CODES[explicitType] === 'system') return
     const record = makeSourceRecord(`import-${String(messages.length).padStart(6, '0')}`, {

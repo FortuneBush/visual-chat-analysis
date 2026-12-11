@@ -8,6 +8,7 @@ import {
   MessageCircle,
   MessageSquareQuote,
   MessagesSquare,
+  Settings2,
   ShieldCheck,
   Sparkles,
   Upload,
@@ -31,16 +32,17 @@ import {
 import { formatNumber, formatShortDate } from './lib/format'
 import { applyParticipantRoles, parseChatFile } from './lib/importer'
 import { buildInsights } from './lib/insights'
-import { downloadBlob, loadArchive, loadProfile, saveArchive, saveProfile } from './lib/storage'
+import { clearArchive, downloadBlob, loadArchive, loadProfile, saveArchive, saveProfile } from './lib/storage'
 import { daysBetween, toDateString } from './lib/time'
 import OverviewPage from './pages/OverviewPage'
 import ReplayPage, { type ReplayTarget } from './pages/ReplayPage'
 import LanguagePage from './pages/LanguagePage'
 import MomentsPage from './pages/MomentsPage'
 import RhythmPage from './pages/RhythmPage'
+import SettingsPage from './pages/SettingsPage'
 import type { ChatImportResult, ChatMessage, Profile, Speaker } from './types'
 
-export type AppView = 'overview' | 'rhythm' | 'language' | 'moments' | 'replay' | 'import'
+export type AppView = 'overview' | 'rhythm' | 'language' | 'moments' | 'replay' | 'import' | 'settings'
 
 const navItems: Array<{ id: AppView; label: string; icon: LucideIcon; group: 'analysis' | 'manage' }> = [
   { id: 'overview', label: '消息总览', icon: LayoutDashboard, group: 'analysis' },
@@ -49,6 +51,7 @@ const navItems: Array<{ id: AppView; label: string; icon: LucideIcon; group: 'an
   { id: 'moments', label: '关键时刻', icon: Sparkles, group: 'analysis' },
   { id: 'replay', label: '聊天回放', icon: MessagesSquare, group: 'analysis' },
   { id: 'import', label: '导入聊天', icon: Upload, group: 'manage' },
+  { id: 'settings', label: '设置', icon: Settings2, group: 'manage' },
 ]
 
 const viewTitles: Record<AppView, string> = {
@@ -58,6 +61,7 @@ const viewTitles: Record<AppView, string> = {
   moments: '关键时刻',
   replay: '聊天回放',
   import: '导入聊天',
+  settings: '设置',
 }
 
 function viewFromHash(): AppView {
@@ -218,6 +222,7 @@ function App() {
     if (!importResult?.messages.length) return
     const mapped = sortMessages(applyParticipantRoles(importResult.messages, roleMap))
     setMessages(mapped)
+    if (isDemo && profile.anniversary === demoProfile.anniversary) setProfile((current) => ({ ...current, anniversary: '' }))
     setSourceName(importResult.fileName)
     setIsDemo(false)
     setRange('all')
@@ -255,6 +260,30 @@ function App() {
     }
     downloadBlob(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }), `chat-report-${toDateString(new Date())}.json`)
     showToast('分析报告已导出为 JSON')
+  }
+
+  const handleExportData = () => {
+    const rows = messages.map((message) => ({
+      timestamp: `${message.date} ${message.time}`,
+      sender: message.speaker === 'me' ? profile.myName : profile.partnerName,
+      isMe: message.speaker === 'me',
+      type: message.type,
+      content: message.content,
+    }))
+    downloadBlob(new Blob([JSON.stringify({ source: sourceName, exportedAt: new Date().toISOString(), messages: rows }, null, 2)], { type: 'application/json' }), `chat-archive-${toDateString(new Date())}.json`)
+    showToast(`已导出 ${formatNumber(rows.length)} 条标准化消息`)
+  }
+
+  const handleClearData = () => {
+    void clearArchive().finally(() => {
+      setMessages(getDemoMessages())
+      setSourceName('演示数据')
+      setIsDemo(true)
+      setRange('90')
+      setImportResult(null)
+      setDraftText('')
+      showToast('本地档案已删除，已切回演示数据')
+    })
   }
 
   /* --------------------------------- render -------------------------------- */
@@ -328,7 +357,25 @@ function App() {
             firstDate={messages[0]?.date ?? ''}
             totalMessages={messages.length}
             onOpenReplay={openReplay}
-            onEditProfile={() => setView('import')}
+            onEditProfile={() => setView('settings')}
+          />
+        )
+      case 'settings':
+        return (
+          <SettingsPage
+            profile={profile}
+            isDemo={isDemo}
+            sourceName={sourceName}
+            messageCount={messages.length}
+            firstDate={messages[0]?.date ?? ''}
+            lastDate={messages[messages.length - 1]?.date ?? ''}
+            onSaveProfile={(next) => {
+              setProfile(next)
+              showToast('称呼和纪念日已保存')
+            }}
+            onExportData={handleExportData}
+            onClearData={handleClearData}
+            onGoImport={() => setView('import')}
           />
         )
       case 'replay':
@@ -418,7 +465,7 @@ function App() {
               <span className={`status-dot ${isDemo ? 'demo' : ''}`} />
               <span>{isDemo ? '演示数据模式' : '本地档案已载入'}</span>
             </div>
-            {view !== 'import' ? (
+            {view !== 'import' && view !== 'settings' ? (
               <>
                 <button className="icon-button" type="button" onClick={handleExport} aria-label="导出分析报告" data-tooltip="导出分析报告 JSON">
                   <Download size={17} aria-hidden="true" />
