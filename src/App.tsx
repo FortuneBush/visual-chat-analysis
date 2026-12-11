@@ -9,6 +9,7 @@ import {
   MessageSquareQuote,
   MessagesSquare,
   ShieldCheck,
+  Sparkles,
   Upload,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -35,15 +36,17 @@ import { daysBetween, toDateString } from './lib/time'
 import OverviewPage from './pages/OverviewPage'
 import ReplayPage, { type ReplayTarget } from './pages/ReplayPage'
 import LanguagePage from './pages/LanguagePage'
+import MomentsPage from './pages/MomentsPage'
 import RhythmPage from './pages/RhythmPage'
 import type { ChatImportResult, ChatMessage, Profile, Speaker } from './types'
 
-export type AppView = 'overview' | 'rhythm' | 'language' | 'replay' | 'import'
+export type AppView = 'overview' | 'rhythm' | 'language' | 'moments' | 'replay' | 'import'
 
 const navItems: Array<{ id: AppView; label: string; icon: LucideIcon; group: 'analysis' | 'manage' }> = [
   { id: 'overview', label: '消息总览', icon: LayoutDashboard, group: 'analysis' },
   { id: 'rhythm', label: '互动节奏', icon: Activity, group: 'analysis' },
   { id: 'language', label: '语言线索', icon: MessageSquareQuote, group: 'analysis' },
+  { id: 'moments', label: '关键时刻', icon: Sparkles, group: 'analysis' },
   { id: 'replay', label: '聊天回放', icon: MessagesSquare, group: 'analysis' },
   { id: 'import', label: '导入聊天', icon: Upload, group: 'manage' },
 ]
@@ -52,6 +55,7 @@ const viewTitles: Record<AppView, string> = {
   overview: '消息总览',
   rhythm: '互动节奏',
   language: '语言线索',
+  moments: '关键时刻',
   replay: '聊天回放',
   import: '导入聊天',
 }
@@ -129,6 +133,10 @@ function App() {
   // word segmentation is the slowest step, so only run it when a page needs it
   const needsLanguage = view === 'language'
   const language = useMemo(() => (needsLanguage ? buildLanguage(filtered) : null), [needsLanguage, filtered])
+  const milestones = useMemo(() => {
+    if (view !== 'moments') return []
+    return buildMilestones(messages, buildAnalytics(messages, resolveRange(messages, 'all', { start: '', end: '' })), profile)
+  }, [view, messages, profile])
   const insights = useMemo(() => buildInsights(analytics, profile, previous?.total ?? null), [analytics, profile, previous])
 
   const togetherDays = useMemo(() => {
@@ -312,6 +320,17 @@ function App() {
             onOpenReplay={openReplay}
           />
         ) : null
+      case 'moments':
+        return (
+          <MomentsPage
+            milestones={milestones}
+            profile={profile}
+            firstDate={messages[0]?.date ?? ''}
+            totalMessages={messages.length}
+            onOpenReplay={openReplay}
+            onEditProfile={() => setView('import')}
+          />
+        )
       case 'replay':
         return <ReplayPage messages={messages} profile={profile} target={replayTarget} />
       default:

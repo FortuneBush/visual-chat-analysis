@@ -1308,3 +1308,226 @@ button.keyword-row:hover strong {
     grid-template-columns: 1fr 70px 1fr;
   }
 }
+
+/* ------------------------------------------------------------------------ */
+/* Moments                                                                   */
+/* ------------------------------------------------------------------------ */
+
+.moments-summary {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 1fr;
+  gap: 13px;
+  margin-bottom: 30px;
+}
+
+.summary-card {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-height: 150px;
+  padding: 20px 22px;
+  background: var(--surface-strong);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+}
+
+.summary-card span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted-strong);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.summary-card strong {
+  font-size: 34px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 790;
+  line-height: 1.05;
+}
+
+.summary-card strong small {
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.summary-card strong.muted-strong {
+  color: var(--muted);
+  font-size: 24px;
+}
+
+.summary-card em {
+  color: var(--muted);
+  font-size: 11px;
+  font-style: normal;
+}
+
+.summary-card.hero {
+  color: #fff;
+  background: linear-gradient(135deg, #277469 0%, #3e8a74 55%, #d97962 140%);
+  border-color: transparent;
+}
+
+.summary-card.hero span,
+.summary-card.hero em,
+.summary-card.hero strong small {
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.summary-card.hero > svg {
+  color: #ffd9cf;
+}
+
+.summary-card.countdown {
+  background: #fbf6ea;
+  border-color: #efe1bd;
+}
+
+.timeline {
+  display: grid;
+  gap: 8px;
+}
+
+.timeline-year {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 10px;
+}
+
+.timeline-year-label span {
+  position: sticky;
+  top: 18px;
+  display: inline-block;
+  padding: 5px 10px;
+  color: var(--teal);
+  background: var(--teal-soft);
+  border-radius: 999px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 780;
+}
+
+.timeline-year ol {
+  position: relative;
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 0 0 22px 30px;
+  list-style: none;
+}
+
+.timeline-year ol::before {
+  position: absolute;
+  top: 8px;
+  bottom: 0;
+  left: 14px;
+  width: 2px;
+  background: linear-gradient(var(--line), var(--line-soft));
+  content: '';
+}
+
+.timeline-item {
+  position: relative;
+}
+
+.timeline-dot {
+  position: absolute;
+  top: 16px;
+  left: -31px;
+  border: 3px solid var(--canvas);
+  box-sizing: content-box;
+}
+
+.timeline-card {
+  padding: 16px 20px 14px;
+}
+
+.timeline-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.timeline-kind {
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 760;
+}
+
+.timeline-kind.mint { color: var(--teal); background: var(--teal-soft); }
+.timeline-kind.coral { color: var(--coral-ink); background: var(--coral-soft); }
+.timeline-kind.gold { color: #8b6a27; background: var(--gold-soft); }
+.timeline-kind.lilac { color: var(--lilac); background: var(--lilac-soft); }
+
+.timeline-card h3 {
+  margin: 8px 0 4px;
+  font-size: 16px;
+  font-weight: 760;
+}
+
+.timeline-card p {
+  margin: 0;
+  color: var(--muted-strong);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.timeline-card blockquote {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0 4px;
+  padding: 10px 12px;
+  border-radius: 7px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.timeline-card blockquote svg {
+  flex: 0 0 auto;
+  opacity: 0.5;
+}
+
+.timeline-card blockquote span {
+  flex: 1 1 200px;
+}
+
+.timeline-card blockquote cite {
+  color: var(--muted);
+  font-size: 11px;
+  font-style: normal;
+}
+
+.timeline-card blockquote.mine {
+  background: #edf5f1;
+}
+
+.timeline-card blockquote.partner {
+  background: #fbf0ec;
+}
+
+.timeline-card .text-button {
+  margin-top: 6px;
+}
+
+@media (max-width: 940px) {
+  .moments-summary {
+    grid-template-columns: 1fr;
+  }
+
+  .timeline-year {
+    grid-template-columns: 1fr;
+  }
+
+  .timeline-year-label span {
+    position: static;
+  }
+}
