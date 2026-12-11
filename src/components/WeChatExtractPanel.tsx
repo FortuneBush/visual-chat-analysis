@@ -1,6 +1,6 @@
-import { AlertTriangle, FolderOpen, LoaderCircle, MessageCircleHeart, RefreshCw, Search, Sparkles } from 'lucide-react'
+import { AlertTriangle, FolderOpen, KeyRound, LoaderCircle, MessageCircleHeart, RefreshCw, Search, Sparkles, Zap } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { BridgeUnavailableError, fetchChat, fetchSessions, loadSavedDir, saveDir, type SessionListing, type WeChatSession } from '../lib/wechatBridge'
+import { BridgeUnavailableError, fetchChat, fetchSessions, importKeys, loadSavedDir, saveDir, type SessionListing, type WeChatSession } from '../lib/wechatBridge'
 
 interface WeChatExtractPanelProps {
   /** Receives the extracted chat as importer-ready JSON text. */
@@ -39,6 +39,9 @@ export default function WeChatExtractPanel({ onExtracted }: WeChatExtractPanelPr
   const [limit, setLimit] = useState(PAGE_SIZE)
   const [extracting, setExtracting] = useState<string | null>(null)
   const [extractError, setExtractError] = useState('')
+  const [keyText, setKeyText] = useState('')
+  const [keyBusy, setKeyBusy] = useState(false)
+  const [keyMsg, setKeyMsg] = useState('')
 
   const connect = useCallback(async (dir: string) => {
     setStatus({ kind: 'loading' })
@@ -61,6 +64,23 @@ export default function WeChatExtractPanel({ onExtracted }: WeChatExtractPanelPr
     if (status.kind !== 'ready') return []
     return status.listing.sessions.filter((session) => matches(session, query.trim()))
   }, [status, query])
+
+  const submitKeys = async () => {
+    const text = keyText.trim()
+    if (!text) return
+    setKeyBusy(true)
+    setKeyMsg('')
+    try {
+      const { added, total } = await importKeys(text)
+      setKeyText('')
+      setKeyMsg(`已导入 ${added} 把密钥（共 ${total} 把），正在用实时数据重新读取…`)
+      await connect(dirInput.trim())
+    } catch (error) {
+      setKeyMsg(`导入失败：${error instanceof Error ? error.message : '未知错误'}`)
+    } finally {
+      setKeyBusy(false)
+    }
+  }
 
   const extract = async (session: WeChatSession) => {
     if (status.kind !== 'ready') return
@@ -85,7 +105,12 @@ export default function WeChatExtractPanel({ onExtracted }: WeChatExtractPanelPr
           <p>直接读取 JunHaiChatExport 解密后的微信数据库，选一个联系人即可提取全部私聊记录并生成档案。只在本机读取，不会上传任何内容。</p>
         </div>
         {status.kind === 'ready'
-          ? <span className="import-status ready"><MessageCircleHeart size={13} /> {status.listing.sessions.length} 个私聊</span>
+          ? (
+            <span className={`import-status ${status.listing.mode === 'live' ? 'live' : 'ready'}`}>
+              {status.listing.mode === 'live' ? <Zap size={13} /> : <MessageCircleHeart size={13} />}
+              {status.listing.mode === 'live' ? '实时' : '导出'} · {status.listing.sessions.length} 个私聊
+            </span>
+          )
           : status.kind === 'loading'
             ? <span className="import-status neutral"><LoaderCircle size={13} className="spin" /> 正在读取</span>
             : <span className="import-status warning"><AlertTriangle size={13} /> 未连接</span>}
@@ -114,6 +139,33 @@ export default function WeChatExtractPanel({ onExtracted }: WeChatExtractPanelPr
         </button>
       </form>
 
+      <details className="wechat-keys">
+        <summary><KeyRound size={14} aria-hidden="true" /> 导入数据库密钥 · 启用实时解密</summary>
+        <p>
+          粘贴每个数据库的 <strong>salt + 密钥</strong>（可从 JunHaiChatExport 的密钥列表复制）。导入后本程序会直接解密本机微信的 <code>db_storage</code>，
+          数据始终最新，无需再依赖 JunHaiChatExport 的导出副本。密钥只保存在本机 <code>~/.visual-chat-analysis/</code>，不会上传。
+        </p>
+        <textarea
+          value={keyText}
+          onChange={(event) => setKeyText(event.target.value)}
+          placeholder={'salt  00..  key  9a..\nsalt  08..  key  43..\n（salt 为 32 位十六进制，key 为 64 位十六进制）'}
+          rows={5}
+          spellCheck={false}
+          aria-label="数据库密钥"
+        />
+        <div className="wechat-keys-actions">
+          <button className="secondary-button" type="button" disabled={keyBusy || !keyText.trim()} onClick={() => void submitKeys()}>
+            {keyBusy ? <LoaderCircle size={14} className="spin" /> : <KeyRound size={14} />}
+            {keyBusy ? '导入中' : '导入密钥'}
+          </button>
+          {keyMsg ? <span className="wechat-keys-msg">{keyMsg}</span> : null}
+        </div>
+      </details>
+
+      {status.kind === 'loading' ? (
+        <div className="wechat-meta"><span>首次启用实时解密时需要解密本机数据库，可能需要几十秒，请稍候…</span></div>
+      ) : null}
+
       {status.kind === 'unavailable' ? (
         <div className="wechat-notice">
           <AlertTriangle size={15} />
@@ -138,7 +190,9 @@ export default function WeChatExtractPanel({ onExtracted }: WeChatExtractPanelPr
         <>
           <div className="wechat-meta">
             <span>数据库：<code>{status.listing.dir}</code></span>
-            <span>解密于 {formatStamp(status.listing.decryptedAt)} · 之后的新消息需在 JunHaiChatExport 中重新解密</span>
+            {status.listing.mode === 'live'
+              ? <span>实时解密本机微信数据库 · 每次读取都会自动更新最新消息（更新于 {formatStamp(status.listing.decryptedAt)}）</span>
+              : <span>读取 JunHaiChatExport 解密副本（{formatStamp(status.listing.decryptedAt)}）· 导入密钥后可改用实时解密，新消息无需再手动解密</span>}
           </div>
           <label className="wechat-search">
             <Search size={14} aria-hidden="true" />

@@ -12,6 +12,7 @@ import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { zstdDecompressSync } from 'node:zlib'
 import type { Plugin } from 'vite'
+import { ensureDecryptedDir, loadKeyMap, resolveDbStorage, saveKeys, type DecryptStatus } from './wechatDecryptor'
 
 /* ------------------------------ locate data ------------------------------ */
 
@@ -381,22 +382,99 @@ function isSameOrigin(req: IncomingMessage) {
   }
 }
 
-function handle(req: IncomingMessage, res: ServerResponse) {
-  if (req.method !== 'GET') return sendJson(res, 405, { error: '只支持 GET 请求' })
+function readBody(req: IncomingMessage): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = []
+    let size = 0
+    req.on('data', (chunk: Buffer) => {
+      size += chunk.length
+      if (size > 2_000_000) {
+        reject(new Error('请求体过大'))
+        req.destroy()
+        return
+      }
+      chunks.push(chunk)
+    })
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
+    req.on('error', reject)
+  })
+}
+
+type Resolved = { dir: string; mode: 'live' | 'export'; decrypt?: DecryptStatus }
+
+/**
+ * Prefers decrypting the live db_storage (always-current data) when both the
+ * directory and the per-database keys are available; otherwise falls back to a
+ * directory JunHaiChatExport has already decrypted. `source` can force either.
+ */
+function resolveWorkingDir(params: URLSearchParams): Resolved | { error: string } {
+  const source = params.get('source')
+  if (source !== 'export') {
+    const dbStorage = resolveDbStorage(params.get('dbStorage') ?? undefined)
+    const keyMap = loadKeyMap()
+    const keyCount = Object.keys(keyMap).length
+    if (dbStorage && keyCount) {
+      const decrypt = ensureDecryptedDir(dbStorage, keyMap)
+      const dir = resolveDecryptedDir(decrypt.dir)
+      if (dir) return { dir, mode: 'live', decrypt }
+    }
+    if (source === 'live') {
+      if (!dbStorage) return { error: '没有找到微信的 db_storage 目录，请在设置里填写它的路径。' }
+      if (!keyCount) return { error: '还没有导入数据库密钥，无法解密实时数据。' }
+      return { error: '解密实时数据失败。' }
+    }
+  }
+  const dir = resolveDecryptedDir(params.get('dir') ?? undefined)
+  if (dir) return { dir, mode: 'export' }
+  return {
+    error: '没有可用的微信数据：既没有导入密钥 + db_storage（实时解密），也没有找到 JunHaiChatExport 解密后的目录。',
+  }
+}
+
+async function handle(req: IncomingMessage, res: ServerResponse) {
   if (!isSameOrigin(req)) return sendJson(res, 403, { error: '拒绝跨站请求' })
   const url = new URL(req.url ?? '/', 'http://localhost')
-  const dir = resolveDecryptedDir(url.searchParams.get('dir') ?? undefined)
-  if (!dir) {
-    return sendJson(res, 404, {
-      error: '没有找到解密后的微信数据库。请先在 JunHaiChatExport 中完成一次解密，并填写它的安装目录（或 dist/decrypted 目录）。',
+
+  // Save pasted database keys (salt → key) to the local key store.
+  if (url.pathname === '/keys') {
+    if (req.method !== 'POST') return sendJson(res, 405, { error: '请用 POST 导入密钥' })
+    try {
+      const body = await readBody(req)
+      const result = saveKeys(body)
+      if (!result.added) return sendJson(res, 400, { error: '没有从文本中解析出任何「salt + 密钥」对。' })
+      return sendJson(res, 200, result)
+    } catch (error) {
+      return sendJson(res, 500, { error: error instanceof Error ? error.message : '保存密钥失败' })
+    }
+  }
+
+  if (req.method !== 'GET') return sendJson(res, 405, { error: '只支持 GET 请求' })
+
+  // Report what data sources are available without decrypting anything.
+  if (url.pathname === '/status') {
+    const dbStorage = resolveDbStorage(url.searchParams.get('dbStorage') ?? undefined)
+    const keyCount = Object.keys(loadKeyMap()).length
+    const exportDir = resolveDecryptedDir()
+    return sendJson(res, 200, {
+      dbStorage,
+      keyCount,
+      exportDir,
+      canLive: Boolean(dbStorage && keyCount),
     })
   }
+
   try {
-    if (url.pathname === '/sessions') return sendJson(res, 200, listSessions(dir))
+    const resolved = resolveWorkingDir(url.searchParams)
+    if ('error' in resolved) return sendJson(res, 404, { error: resolved.error })
+    if (url.pathname === '/sessions') {
+      const listing = listSessions(resolved.dir)
+      return sendJson(res, 200, { ...listing, mode: resolved.mode, decrypt: resolved.decrypt })
+    }
     if (url.pathname === '/extract') {
       const username = url.searchParams.get('username') ?? ''
       if (!username) return sendJson(res, 400, { error: '缺少会话 username' })
-      return sendJson(res, 200, extractChat(dir, username))
+      const result = extractChat(resolved.dir, username)
+      return sendJson(res, 200, { ...result, mode: resolved.mode })
     }
     return sendJson(res, 404, { error: '未知接口' })
   } catch (error) {

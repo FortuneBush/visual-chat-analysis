@@ -28,17 +28,34 @@
 
 ## 从本机微信一键提取
 
-「导入聊天」页顶部的面板可以直接读取 JunHaiChatExport 解密后的微信 4.x 数据库，列出所有私聊。点「提取并分析」即可载入工作台，不用先导出文件。
+「导入聊天」页顶部的面板可以直接读取本机微信 4.x 数据库，列出所有私聊。点「提取并分析」即可载入工作台，不用先导出文件。有两种数据来源：
 
-1. 在 JunHaiChatExport 中完成一次解密，它会在安装目录下生成 `dist/decrypted/`（`contact/`、`session/`、`message/` 等 SQLite 数据库）
-2. 用 `npm run dev`（或 `npm run build && npm run preview`）启动本项目并打开「导入聊天」
-3. 面板会自动查找 `D:/Program Files/JunHaiChatExport` 等常见安装位置；装在别处时，填写安装目录、`dist` 或 `dist/decrypted` 目录。也可以用环境变量 `WECHAT_DECRYPTED_DIR` 指定
-4. 搜索联系人，点「提取并分析」
+### 方式一：实时解密（推荐，数据始终最新）
+
+导入一次数据库密钥后，程序会直接解密本机微信运行时的 `db_storage`，之后每次读取都自动包含最新消息，不再依赖 JunHaiChatExport 的导出副本。
+
+1. 用 `npm run dev`（或 `npm run build && npm run preview`）启动本项目并打开「导入聊天」
+2. 展开面板里的「导入数据库密钥 · 启用实时解密」，粘贴每个数据库的 `salt + 密钥`（可从 JunHaiChatExport 的密钥列表复制），点「导入密钥」
+3. 面板徽章变为「实时」后，搜索联系人点「提取并分析」
 
 说明：
 
-- 只读取解密后的副本，并以只读方式打开，不会改动微信或 JunHaiChatExport 的任何文件
-- 数据只到上次解密时为止。要分析之后的新消息，先在 JunHaiChatExport 中重新解密
+- 密钥只保存在本机 `~/.visual-chat-analysis/wechat-keys.json`（权限 600），绝不上传
+- 每个数据库各有一把密钥，按文件自身的 16 字节 salt 查表；页式 AES-256-CBC 解密后写入本地缓存 `~/.visual-chat-analysis/decrypted/`，按源文件 mtime+size 增量更新，只重解变化的库（首次需解密全部数据库，可能几十秒，之后秒开）
+- `db_storage` 位置默认自动查找（`xwechat_files/*/db_storage`，或从 JunHaiChatExport 记录读取），也可用环境变量 `WECHAT_DB_STORAGE` 指定
+- 微信之后新建的消息分库会有新的 salt，需要再导入对应密钥才能解密
+
+### 方式二：读取 JunHaiChatExport 的导出副本（无需密钥）
+
+没有密钥时，面板会回退到读取 JunHaiChatExport 已解密的目录。
+
+1. 在 JunHaiChatExport 中完成一次解密，它会在安装目录下生成 `dist/decrypted/`（`contact/`、`session/`、`message/` 等 SQLite 数据库）
+2. 面板会自动查找 `D:/Program Files/JunHaiChatExport` 等常见安装位置；装在别处时，填写安装目录、`dist` 或 `dist/decrypted` 目录，也可用环境变量 `WECHAT_DECRYPTED_DIR` 指定
+3. 搜索联系人，点「提取并分析」。此方式的数据只到上次解密时为止，新消息需在 JunHaiChatExport 中重新解密
+
+通用说明：
+
+- 全程以只读方式读取，不会改动微信、`db_storage` 或 JunHaiChatExport 的任何文件
 - 只支持一对一私聊，不含群聊和公众号。系统提示（撤回、拍一拍等）会被跳过；引用回复按文字处理；链接、文件、位置、名片、小程序等记为「链接」类，并附带标题
 - 列表中的消息数是近似值（按各数据库的自增计数求和），提取后显示的才是实际条数
 - 读取由开发 / 预览服务器中的 Vite 插件（`server/wechatExtractor.ts`）完成。用 Node 内置的 `node:sqlite` 和 zstd 解压，没有额外依赖。部署成纯静态网站后这个面板不可用，文件导入不受影响
@@ -125,11 +142,13 @@ src/
 ├── data/demo.ts          # 示例数据
 └── types.ts              # 共享类型定义
 server/
-└── wechatExtractor.ts    # Vite 插件：读取解密后的微信数据库，提供 /api/wechat 本机接口
+├── wechatDecryptor.ts    # 密钥管理与页式 AES 解密：把 db_storage 解密到本地缓存
+└── wechatExtractor.ts    # Vite 插件：解密/读取微信数据库，提供 /api/wechat 本机接口
 ```
 
 ## 数据与隐私
 
 - 导入的聊天记录保存在浏览器的 IndexedDB 中，称呼与纪念日等设置保存在 localStorage 中
 - 应用不会发起任何网络请求上传数据。微信一键提取只请求本机开发服务器上的 `/api/wechat` 接口；该接口拒绝来自其他网站的跨站请求
+- 数据库密钥与解密缓存都保存在本机用户目录 `~/.visual-chat-analysis/`，不进入仓库，也不会上传
 - 可在「设置 → 本地档案」中删除已保存的数据（不影响原始导出文件）

@@ -13,6 +13,16 @@ export interface SessionListing {
   dir: string
   decryptedAt: string | null
   sessions: WeChatSession[]
+  /** 'live' = decrypted from the running WeChat's db_storage; 'export' = read from JunHaiChatExport's output. */
+  mode?: 'live' | 'export'
+  decrypt?: { decrypted: number; reused: number; missingKey: string[]; failed: string[] }
+}
+
+export interface BridgeStatus {
+  dbStorage: string | null
+  keyCount: number
+  exportDir: string | null
+  canLive: boolean
 }
 
 export class BridgeUnavailableError extends Error {}
@@ -53,6 +63,10 @@ async function request(path: string, params: Record<string, string>) {
   return body
 }
 
+export async function fetchStatus() {
+  return await request('/status', {}) as BridgeStatus
+}
+
 export async function fetchSessions(dir: string) {
   return await request('/sessions', { dir }) as SessionListing
 }
@@ -61,4 +75,20 @@ export async function fetchSessions(dir: string) {
 export async function fetchChat(dir: string, username: string) {
   const body = await request('/extract', { dir, username })
   return JSON.stringify(body)
+}
+
+/** Sends the pasted "salt → key" dump to the local server, which stores it for live decryption. */
+export async function importKeys(text: string) {
+  let response: Response
+  try {
+    response = await fetch('/api/wechat/keys', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: text })
+  } catch {
+    throw new BridgeUnavailableError('连接不到本机提取服务')
+  }
+  if (!response.headers.get('content-type')?.includes('application/json')) {
+    throw new BridgeUnavailableError('本机提取服务未运行')
+  }
+  const body = await response.json() as { error?: string; added?: number; total?: number }
+  if (!response.ok) throw new Error(body.error ?? `导入失败（${response.status}）`)
+  return body as { added: number; total: number }
 }

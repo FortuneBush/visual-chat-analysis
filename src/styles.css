@@ -649,6 +649,11 @@ select {
   background: var(--gold-soft);
 }
 
+.import-status.live {
+  color: #fff;
+  background: linear-gradient(120deg, var(--teal), #3b9d82);
+}
+
 .import-status.error,
 .diagnostic-count.has-error {
   color: #a75445;
@@ -1982,6 +1987,69 @@ select {
   color: var(--muted);
   font-size: 10px;
   line-height: 1.6;
+}
+
+.wechat-keys {
+  margin-top: 10px;
+  padding: 0 13px;
+  background: #fbfcfa;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+
+.wechat-keys summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 11px 0;
+  color: var(--muted-strong);
+  font-size: 11px;
+  font-weight: 680;
+  cursor: pointer;
+  user-select: none;
+}
+
+.wechat-keys summary::-webkit-details-marker {
+  display: none;
+}
+
+.wechat-keys p {
+  margin: 0 0 9px;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.7;
+}
+
+.wechat-keys textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 11px;
+  color: var(--ink);
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  outline: none;
+  resize: vertical;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.wechat-keys textarea:focus {
+  border-color: #a6c8bc;
+}
+
+.wechat-keys-actions {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin: 9px 0 13px;
+}
+
+.wechat-keys-msg {
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.5;
 }
 
 .wechat-meta code,
