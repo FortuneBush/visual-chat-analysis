@@ -4,6 +4,7 @@ import {
   ChevronDown,
   Download,
   Heart,
+  ImageDown,
   LayoutDashboard,
   MessageCircle,
   MessageSquareQuote,
@@ -16,6 +17,7 @@ import {
 import type { LucideIcon } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import ImportWorkspace from './components/ImportWorkspace'
+import ShareCardDialog from './components/ShareCardDialog'
 import { demoProfile, getDemoMessages } from './data/demo'
 import {
   buildAnalytics,
@@ -79,6 +81,7 @@ function App() {
   const [customRange, setCustomRange] = useState<RangeWindow>({ start: '', end: '' })
   const [replayTarget, setReplayTarget] = useState<ReplayTarget | null>(null)
   const [toast, setToast] = useState<string | null>(null)
+  const [shareOpen, setShareOpen] = useState(false)
 
   const [draftText, setDraftText] = useState('')
   const [importResult, setImportResult] = useState<ChatImportResult | null>(null)
@@ -120,6 +123,7 @@ function App() {
   }, [])
 
   useEffect(() => saveProfile(profile), [profile])
+  useEffect(() => setShareOpen(false), [view])
 
   /* ------------------------------ derived data ----------------------------- */
 
@@ -135,7 +139,7 @@ function App() {
     return { total: prevMessages.length, averagePerDay: Math.round(prevMessages.length / Math.max(1, activeDays)) }
   }, [messages, range, window_])
   // word segmentation is the slowest step, so only run it when a page needs it
-  const needsLanguage = view === 'language'
+  const needsLanguage = view === 'language' || shareOpen
   const language = useMemo(() => (needsLanguage ? buildLanguage(filtered) : null), [needsLanguage, filtered])
   const milestones = useMemo(() => {
     if (view !== 'moments') return []
@@ -147,6 +151,11 @@ function App() {
     const start = profile.anniversary || messages[0]?.date
     return start ? daysBetween(start, toDateString(new Date())) + 1 : 0
   }, [profile.anniversary, messages])
+
+  const shareData = useMemo(
+    () => (language ? { analytics, language, profile, togetherDays } : null),
+    [analytics, language, profile, togetherDays],
+  )
 
   /* -------------------------------- actions -------------------------------- */
 
@@ -467,6 +476,10 @@ function App() {
             </div>
             {view !== 'import' && view !== 'settings' ? (
               <>
+                <button className="secondary-button" type="button" onClick={() => setShareOpen(true)} disabled={!analytics.totalMessages}>
+                  <ImageDown size={15} aria-hidden="true" />
+                  <span className="hide-narrow">纪念卡片</span>
+                </button>
                 <button className="icon-button" type="button" onClick={handleExport} aria-label="导出分析报告" data-tooltip="导出分析报告 JSON">
                   <Download size={17} aria-hidden="true" />
                 </button>
@@ -491,6 +504,10 @@ function App() {
           <span>关系档案 · v0.2.0</span>
         </footer>
       </main>
+
+      {shareOpen && shareData ? (
+        <ShareCardDialog data={shareData} onClose={() => setShareOpen(false)} onDownloaded={() => showToast('纪念卡片已保存')} />
+      ) : null}
 
       {toast ? <div className="toast" role="status"><ShieldCheck size={16} /> {toast}</div> : null}
     </div>

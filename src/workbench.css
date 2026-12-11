@@ -1726,3 +1726,80 @@ button.keyword-row:hover strong {
     grid-template-columns: 1fr;
   }
 }
+
+/* ------------------------------------------------------------------------ */
+/* Share card dialog                                                         */
+/* ------------------------------------------------------------------------ */
+
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  padding: 24px;
+  place-items: center;
+  background: rgba(31, 41, 37, 0.38);
+  backdrop-filter: blur(3px);
+  animation: fade-in 0.16s ease;
+}
+
+.dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(560px, 100%);
+  max-height: calc(100vh - 48px);
+  padding: 22px 24px 20px;
+  background: var(--surface-strong);
+  border-radius: 12px;
+  box-shadow: 0 30px 70px rgba(31, 41, 37, 0.25);
+}
+
+.dialog-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.dialog-head h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.dialog-head p {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.share-preview {
+  flex: 1;
+  min-height: 0;
+  margin-top: 16px;
+  overflow: auto;
+  background: #eef1ec;
+  border-radius: 8px;
+}
+
+.share-preview img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+}
+
+@media (max-width: 680px) {
+  .hide-narrow {
+    display: none;
+  }
+}
