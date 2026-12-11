@@ -12,7 +12,7 @@ import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { zstdDecompressSync } from 'node:zlib'
 import type { Plugin } from 'vite'
-import { ensureDecryptedDir, loadKeyMap, resolveDbStorage, saveKeys, type DecryptStatus } from './wechatDecryptor'
+import { autoScanKeys, ensureDecryptedDir, loadKeyMap, resolveDbStorage, saveKeys, type DecryptStatus } from './wechatDecryptor'
 
 /* ------------------------------ locate data ------------------------------ */
 
@@ -434,6 +434,19 @@ function resolveWorkingDir(params: URLSearchParams): Resolved | { error: string 
 async function handle(req: IncomingMessage, res: ServerResponse) {
   if (!isSameOrigin(req)) return sendJson(res, 403, { error: '拒绝跨站请求' })
   const url = new URL(req.url ?? '/', 'http://localhost')
+
+  // Extract keys automatically from the running WeChat process memory.
+  if (url.pathname === '/keys/auto') {
+    if (req.method !== 'POST') return sendJson(res, 405, { error: '请用 POST 触发自动取密钥' })
+    const dbStorage = resolveDbStorage(url.searchParams.get('dbStorage') ?? undefined)
+    if (!dbStorage) return sendJson(res, 404, { error: '没有找到微信的 db_storage 目录，请在设置里填写它的路径。' })
+    try {
+      const result = await autoScanKeys(dbStorage)
+      return sendJson(res, 200, result)
+    } catch (error) {
+      return sendJson(res, 500, { error: error instanceof Error ? error.message : '自动取密钥失败' })
+    }
+  }
 
   // Save pasted database keys (salt → key) to the local key store.
   if (url.pathname === '/keys') {

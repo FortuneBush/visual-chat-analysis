@@ -92,3 +92,19 @@ export async function importKeys(text: string) {
   if (!response.ok) throw new Error(body.error ?? `导入失败（${response.status}）`)
   return body as { added: number; total: number }
 }
+
+/** Asks the local server to extract keys from the running WeChat's memory (no paste, no JunHaiChatExport). */
+export async function autoImportKeys() {
+  let response: Response
+  try {
+    response = await fetch('/api/wechat/keys/auto', { method: 'POST' })
+  } catch {
+    throw new BridgeUnavailableError('连接不到本机提取服务')
+  }
+  if (!response.headers.get('content-type')?.includes('application/json')) {
+    throw new BridgeUnavailableError('本机提取服务未运行')
+  }
+  const body = await response.json() as { error?: string; added?: number; total?: number; scanned?: number }
+  if (!response.ok) throw new Error(body.error ?? `自动取密钥失败（${response.status}）`)
+  return body as { added: number; total: number; scanned: number }
+}

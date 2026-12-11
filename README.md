@@ -28,34 +28,33 @@
 
 ## 从本机微信一键提取
 
-「导入聊天」页顶部的面板可以直接读取本机微信 4.x 数据库，列出所有私聊。点「提取并分析」即可载入工作台，不用先导出文件。有两种数据来源：
+「导入聊天」页顶部的面板可以直接读取本机微信 4.x 数据库，列出所有私聊。点「提取并分析」即可载入工作台，不用先导出文件。推荐方式**完全自给自足，无需 JunHaiChatExport**。
 
-### 方式一：实时解密（推荐，数据始终最新）
+### 方式一：全自动（推荐，无需任何外部工具）
 
-导入一次数据库密钥后，程序会直接解密本机微信运行时的 `db_storage`，之后每次读取都自动包含最新消息，不再依赖 JunHaiChatExport 的导出副本。
+程序自己从运行中的微信进程里取出数据库密钥，再直接解密本机的 `db_storage`，之后每次读取都自动包含最新消息。
 
-1. 用 `npm run dev`（或 `npm run build && npm run preview`）启动本项目并打开「导入聊天」
-2. 展开面板里的「导入数据库密钥 · 启用实时解密」，粘贴每个数据库的 `salt + 密钥`（可从 JunHaiChatExport 的密钥列表复制），点「导入密钥」
-3. 面板徽章变为「实时」后，搜索联系人点「提取并分析」
+1. 保持微信正在运行并已登录
+2. 用 `npm run dev`（或 `npm run build && npm run preview`）启动本项目并打开「导入聊天」
+3. 展开面板里的「数据库密钥 · 启用实时解密」，点「自动获取密钥（从运行中的微信）」（首次约 1–2 分钟）
+4. 面板徽章变为「实时」后，搜索联系人点「提取并分析」
 
-说明：
+原理与说明：
 
+- 微信用 WCDB 把每个库的密钥以 `x'<64位key><32位salt>'` 的 ASCII 形式缓存在进程内存里；v4.1.13 起这串字符被一段 **32 字节循环异或的垫**混淆。由于每个数据库文件头 16 字节就是它的 salt（即那 32 位 salt 的明文），程序以 salt 作已知明文还原出垫、再解出 key——**不需要预先知道任何密钥**（见 [`server/wechatKeyScan.ps1`](server/wechatKeyScan.ps1)）
+- 取密钥只读取微信进程内存、不写入；解密只读取数据库文件、不改动。全程本地，不联网
 - 密钥只保存在本机 `~/.visual-chat-analysis/wechat-keys.json`（权限 600），绝不上传
 - 每个数据库各有一把密钥，按文件自身的 16 字节 salt 查表；页式 AES-256-CBC 解密后写入本地缓存 `~/.visual-chat-analysis/decrypted/`，按源文件 mtime+size 增量更新，只重解变化的库（首次需解密全部数据库，可能几十秒，之后秒开）
-- `db_storage` 位置默认自动查找（`xwechat_files/*/db_storage`，或从 JunHaiChatExport 记录读取），也可用环境变量 `WECHAT_DB_STORAGE` 指定
-- 微信之后新建的消息分库会有新的 salt，需要再导入对应密钥才能解密
+- `db_storage` 位置默认自动查找（`xwechat_files/*/db_storage`），也可用环境变量 `WECHAT_DB_STORAGE` 指定
+- 仅支持 Windows 上的微信 4.x（自动取密钥用 PowerShell 读进程内存）
 
-### 方式二：读取 JunHaiChatExport 的导出副本（无需密钥）
+### 方式二：手动导入密钥或读取 JunHaiChatExport 导出（可选回退）
 
-没有密钥时，面板会回退到读取 JunHaiChatExport 已解密的目录。
-
-1. 在 JunHaiChatExport 中完成一次解密，它会在安装目录下生成 `dist/decrypted/`（`contact/`、`session/`、`message/` 等 SQLite 数据库）
-2. 面板会自动查找 `D:/Program Files/JunHaiChatExport` 等常见安装位置；装在别处时，填写安装目录、`dist` 或 `dist/decrypted` 目录，也可用环境变量 `WECHAT_DECRYPTED_DIR` 指定
-3. 搜索联系人，点「提取并分析」。此方式的数据只到上次解密时为止，新消息需在 JunHaiChatExport 中重新解密
+微信没运行、或自动扫描没覆盖到某个库时，可在「数据库密钥」里展开「或手动粘贴密钥」，粘贴 `salt + 密钥`（32 位 salt、64 位 key）后点「导入密钥」。没有任何密钥时，面板会回退到读取 JunHaiChatExport 已解密的 `dist/decrypted/` 目录（自动查找 `D:/Program Files/JunHaiChatExport` 等位置，或用环境变量 `WECHAT_DECRYPTED_DIR` 指定）；此方式的数据只到上次解密时为止。
 
 通用说明：
 
-- 全程以只读方式读取，不会改动微信、`db_storage` 或 JunHaiChatExport 的任何文件
+- 全程以只读方式读取，不会改动微信、`db_storage` 或 JunHaiChatExport 的任何文件；仅用于分析你自己设备上你自己的聊天数据
 - 只支持一对一私聊，不含群聊和公众号。系统提示（撤回、拍一拍等）会被跳过；引用回复按文字处理；链接、文件、位置、名片、小程序等记为「链接」类，并附带标题
 - 列表中的消息数是近似值（按各数据库的自增计数求和），提取后显示的才是实际条数
 - 读取由开发 / 预览服务器中的 Vite 插件（`server/wechatExtractor.ts`）完成。用 Node 内置的 `node:sqlite` 和 zstd 解压，没有额外依赖。部署成纯静态网站后这个面板不可用，文件导入不受影响
@@ -142,7 +141,8 @@ src/
 ├── data/demo.ts          # 示例数据
 └── types.ts              # 共享类型定义
 server/
-├── wechatDecryptor.ts    # 密钥管理与页式 AES 解密：把 db_storage 解密到本地缓存
+├── wechatKeyScan.ps1     # 从运行中的微信进程内存提取数据库密钥（salt 作已知明文还原混淆垫）
+├── wechatDecryptor.ts    # 密钥管理、自动取密钥、页式 AES 解密：把 db_storage 解密到本地缓存
 └── wechatExtractor.ts    # Vite 插件：解密/读取微信数据库，提供 /api/wechat 本机接口
 ```
 

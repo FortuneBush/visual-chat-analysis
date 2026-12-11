@@ -1,6 +1,6 @@
-import { AlertTriangle, FolderOpen, KeyRound, LoaderCircle, MessageCircleHeart, RefreshCw, Search, Sparkles, Zap } from 'lucide-react'
+import { AlertTriangle, FolderOpen, KeyRound, LoaderCircle, MessageCircleHeart, RefreshCw, Search, Sparkles, Wand2, Zap } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { BridgeUnavailableError, fetchChat, fetchSessions, importKeys, loadSavedDir, saveDir, type SessionListing, type WeChatSession } from '../lib/wechatBridge'
+import { autoImportKeys, BridgeUnavailableError, fetchChat, fetchSessions, importKeys, loadSavedDir, saveDir, type SessionListing, type WeChatSession } from '../lib/wechatBridge'
 
 interface WeChatExtractPanelProps {
   /** Receives the extracted chat as importer-ready JSON text. */
@@ -82,6 +82,20 @@ export default function WeChatExtractPanel({ onExtracted }: WeChatExtractPanelPr
     }
   }
 
+  const autoScan = async () => {
+    setKeyBusy(true)
+    setKeyMsg('正在从运行中的微信内存里提取密钥，约需 1–2 分钟，请勿关闭微信…')
+    try {
+      const { added, total } = await autoImportKeys()
+      setKeyMsg(`已自动获取 ${added} 把新密钥（共 ${total} 把），正在用实时数据重新读取…`)
+      await connect(dirInput.trim())
+    } catch (error) {
+      setKeyMsg(`自动获取失败：${error instanceof Error ? error.message : '未知错误'}`)
+    } finally {
+      setKeyBusy(false)
+    }
+  }
+
   const extract = async (session: WeChatSession) => {
     if (status.kind !== 'ready') return
     setExtracting(session.username)
@@ -140,26 +154,36 @@ export default function WeChatExtractPanel({ onExtracted }: WeChatExtractPanelPr
       </form>
 
       <details className="wechat-keys">
-        <summary><KeyRound size={14} aria-hidden="true" /> 导入数据库密钥 · 启用实时解密</summary>
+        <summary><KeyRound size={14} aria-hidden="true" /> 数据库密钥 · 启用实时解密</summary>
         <p>
-          粘贴每个数据库的 <strong>salt + 密钥</strong>（可从 JunHaiChatExport 的密钥列表复制）。导入后本程序会直接解密本机微信的 <code>db_storage</code>，
-          数据始终最新，无需再依赖 JunHaiChatExport 的导出副本。密钥只保存在本机 <code>~/.visual-chat-analysis/</code>，不会上传。
+          启用实时解密后，本程序直接解密本机微信的 <code>db_storage</code>，数据始终最新，<strong>无需 JunHaiChatExport</strong>。
+          密钥只保存在本机 <code>~/.visual-chat-analysis/</code>，不会上传。
         </p>
-        <textarea
-          value={keyText}
-          onChange={(event) => setKeyText(event.target.value)}
-          placeholder={'salt  00..  key  9a..\nsalt  08..  key  43..\n（salt 为 32 位十六进制，key 为 64 位十六进制）'}
-          rows={5}
-          spellCheck={false}
-          aria-label="数据库密钥"
-        />
-        <div className="wechat-keys-actions">
-          <button className="secondary-button" type="button" disabled={keyBusy || !keyText.trim()} onClick={() => void submitKeys()}>
-            {keyBusy ? <LoaderCircle size={14} className="spin" /> : <KeyRound size={14} />}
-            {keyBusy ? '导入中' : '导入密钥'}
+        <div className="wechat-keys-auto">
+          <button className="primary-button" type="button" disabled={keyBusy} onClick={() => void autoScan()}>
+            {keyBusy ? <LoaderCircle size={14} className="spin" /> : <Wand2 size={14} />}
+            {keyBusy ? '处理中…' : '自动获取密钥（从运行中的微信）'}
           </button>
-          {keyMsg ? <span className="wechat-keys-msg">{keyMsg}</span> : null}
+          <span className="wechat-keys-hint">需要微信正在运行并已登录。首次约 1–2 分钟，读取微信进程内存，全程本地。</span>
         </div>
+        {keyMsg ? <div className="wechat-keys-msg">{keyMsg}</div> : null}
+        <details className="wechat-keys-manual">
+          <summary>或手动粘贴密钥</summary>
+          <textarea
+            value={keyText}
+            onChange={(event) => setKeyText(event.target.value)}
+            placeholder={'salt  00..  key  9a..\nsalt  08..  key  43..\n（salt 为 32 位十六进制，key 为 64 位十六进制）'}
+            rows={5}
+            spellCheck={false}
+            aria-label="数据库密钥"
+          />
+          <div className="wechat-keys-actions">
+            <button className="secondary-button" type="button" disabled={keyBusy || !keyText.trim()} onClick={() => void submitKeys()}>
+              {keyBusy ? <LoaderCircle size={14} className="spin" /> : <KeyRound size={14} />}
+              {keyBusy ? '导入中' : '导入密钥'}
+            </button>
+          </div>
+        </details>
       </details>
 
       {status.kind === 'loading' ? (

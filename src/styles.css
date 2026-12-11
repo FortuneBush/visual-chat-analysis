@@ -2039,17 +2039,51 @@ select {
   border-color: #a6c8bc;
 }
 
+.wechat-keys-auto {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 10px;
+}
+
+.wechat-keys-hint {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.5;
+  flex: 1 1 200px;
+}
+
+.wechat-keys-manual {
+  margin-bottom: 12px;
+  border-top: 1px dashed var(--line);
+  padding-top: 9px;
+}
+
+.wechat-keys-manual > summary {
+  color: var(--muted);
+  font-size: 10.5px;
+  cursor: pointer;
+  user-select: none;
+  margin-bottom: 9px;
+}
+
+.wechat-keys-manual > summary::-webkit-details-marker {
+  display: none;
+}
+
 .wechat-keys-actions {
   display: flex;
   align-items: center;
   gap: 11px;
-  margin: 9px 0 13px;
+  margin: 9px 0 4px;
 }
 
 .wechat-keys-msg {
-  color: var(--muted);
+  margin-bottom: 11px;
+  color: var(--muted-strong);
   font-size: 10.5px;
-  line-height: 1.5;
+  line-height: 1.6;
 }
 
 .wechat-meta code,

@@ -8,10 +8,12 @@
  * with the IV stored in the page's 80-byte reserve. The key is looked up by the
  * file's own 16-byte salt (its first 16 bytes). Everything stays on this machine.
  */
+import { execFile } from 'node:child_process'
 import { createDecipheriv } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const PAGE_SIZE = 4096
 const RESERVE = 80 // 16-byte IV + 64-byte HMAC
@@ -64,17 +66,75 @@ export function parseKeyDump(text: string): KeyMap {
   return map
 }
 
-/** Merges new pairs into the stored key map; returns the merged map. */
-export function saveKeys(text: string): { added: number; total: number } {
-  const incoming = parseKeyDump(text)
-  const merged = { ...loadKeyMap(), ...incoming }
+/** Writes the merged key map to the local store and returns added/total counts. */
+function persistKeys(incoming: KeyMap): { added: number; total: number } {
+  const before = loadKeyMap()
+  const merged = { ...before, ...incoming }
   mkdirSync(APP_DIR, { recursive: true })
   writeFileSync(KEY_STORE, JSON.stringify(merged, null, 2), { mode: 0o600 })
-  return { added: Object.keys(incoming).length, total: Object.keys(merged).length }
+  const added = Object.keys(incoming).filter((salt) => before[salt] !== incoming[salt]).length
+  return { added, total: Object.keys(merged).length }
+}
+
+/** Merges pasted key pairs into the stored key map. */
+export function saveKeys(text: string): { added: number; total: number } {
+  return persistKeys(parseKeyDump(text))
 }
 
 export function hasKeys() {
   return Object.keys(loadKeyMap()).length > 0
+}
+
+/* ----------------------- automatic key extraction ------------------------ */
+
+const SCAN_ERRORS: Record<string, string> = {
+  weixin_not_running: '没有检测到正在运行的微信，请先打开并登录微信后再试。',
+  db_storage_not_found: '找不到微信的 db_storage 目录。',
+  no_databases: 'db_storage 目录里没有数据库文件。',
+}
+
+function resolveScanScript(): string | null {
+  const candidates = [
+    join(process.cwd(), 'server', 'wechatKeyScan.ps1'),
+    (() => { try { return fileURLToPath(new URL('./wechatKeyScan.ps1', import.meta.url)) } catch { return '' } })(),
+  ]
+  return candidates.find((p) => p && existsSync(p)) ?? null
+}
+
+/**
+ * Extracts database keys directly from the running Weixin process memory (no paste,
+ * no JunHaiChatExport), using each file's salt as known plaintext, and merges them
+ * into the local key store. Windows only; everything stays on this machine.
+ */
+export function autoScanKeys(dbStorage: string): Promise<{ added: number; total: number; scanned: number }> {
+  return new Promise((resolvePromise, reject) => {
+    if (process.platform !== 'win32') return reject(new Error('自动获取密钥目前仅支持 Windows。'))
+    const script = resolveScanScript()
+    if (!script) return reject(new Error('找不到密钥扫描脚本 wechatKeyScan.ps1。'))
+    execFile(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-DbStorage', dbStorage],
+      { maxBuffer: 16 * 1024 * 1024, windowsHide: true, timeout: 6 * 60 * 1000 },
+      (error, stdout) => {
+        if (error) return reject(new Error('读取微信内存失败：' + error.message))
+        let parsed: Record<string, string> & { error?: string }
+        try {
+          parsed = JSON.parse(String(stdout).trim())
+        } catch {
+          return reject(new Error('扫描结果解析失败。'))
+        }
+        if (parsed.error) return reject(new Error(SCAN_ERRORS[parsed.error] ?? `扫描失败（${parsed.error}）`))
+        const incoming: KeyMap = {}
+        for (const [salt, key] of Object.entries(parsed)) {
+          if (/^[0-9a-f]{32}$/i.test(salt) && typeof key === 'string' && /^[0-9a-f]{64}$/i.test(key)) {
+            incoming[salt.toLowerCase()] = key.toLowerCase()
+          }
+        }
+        if (!Object.keys(incoming).length) return reject(new Error('没有从微信内存中提取到任何密钥（请确认微信已登录）。'))
+        resolvePromise({ ...persistKeys(incoming), scanned: Object.keys(incoming).length })
+      },
+    )
+  })
 }
 
 /* ----------------------------- locate db_storage ------------------------- */
