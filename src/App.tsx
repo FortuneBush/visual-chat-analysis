@@ -5,6 +5,7 @@ import {
   Heart,
   LayoutDashboard,
   MessageCircle,
+  MessagesSquare,
   ShieldCheck,
   Upload,
 } from 'lucide-react'
@@ -30,23 +31,20 @@ import { buildInsights } from './lib/insights'
 import { downloadBlob, loadArchive, loadProfile, saveArchive, saveProfile } from './lib/storage'
 import { daysBetween, toDateString } from './lib/time'
 import OverviewPage from './pages/OverviewPage'
+import ReplayPage, { type ReplayTarget } from './pages/ReplayPage'
 import type { ChatImportResult, ChatMessage, Profile, Speaker } from './types'
 
-export type AppView = 'overview' | 'import'
-
-export interface ReplayTarget {
-  messageId?: string
-  date?: string
-  nonce: number
-}
+export type AppView = 'overview' | 'replay' | 'import'
 
 const navItems: Array<{ id: AppView; label: string; icon: LucideIcon; group: 'analysis' | 'manage' }> = [
   { id: 'overview', label: '消息总览', icon: LayoutDashboard, group: 'analysis' },
+  { id: 'replay', label: '聊天回放', icon: MessagesSquare, group: 'analysis' },
   { id: 'import', label: '导入聊天', icon: Upload, group: 'manage' },
 ]
 
 const viewTitles: Record<AppView, string> = {
   overview: '消息总览',
+  replay: '聊天回放',
   import: '导入聊天',
 }
 
@@ -63,7 +61,7 @@ function App() {
   const [view, setViewState] = useState<AppView>(viewFromHash)
   const [range, setRange] = useState<RangeOption>('90')
   const [customRange, setCustomRange] = useState<RangeWindow>({ start: '', end: '' })
-  const [, setReplayTarget] = useState<ReplayTarget | null>(null)
+  const [replayTarget, setReplayTarget] = useState<ReplayTarget | null>(null)
   const [toast, setToast] = useState<string | null>(null)
 
   const [draftText, setDraftText] = useState('')
@@ -131,7 +129,8 @@ function App() {
 
   const openReplay = useCallback((target: { messageId?: string; date?: string }) => {
     setReplayTarget({ ...target, nonce: Date.now() })
-  }, [])
+    setView('replay')
+  }, [setView])
 
   const handleImportText = (text: string, fileName: string) => {
     try {
@@ -288,6 +287,8 @@ function App() {
             onBackToDashboard={() => setView('overview')}
           />
         )
+      case 'replay':
+        return <ReplayPage messages={messages} profile={profile} target={replayTarget} />
       default:
         return (
           <OverviewPage
