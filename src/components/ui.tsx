@@ -156,11 +156,22 @@ export function Segmented<T extends string>({
   )
 }
 
-export function SplitBar({ mine, partner, height = 8 }: { mine: number; partner: number; height?: number }) {
+export function SplitBar({
+  mine,
+  partner,
+  height = 8,
+  tone = 'people',
+}: {
+  mine: number
+  partner: number
+  height?: number
+  /** `calls` colours the two halves as voice / video instead of me / partner. */
+  tone?: 'people' | 'calls'
+}) {
   const total = mine + partner
   const mineShare = total ? (mine / total) * 100 : 50
   return (
-    <div className="split-bar" style={{ height }} aria-hidden="true">
+    <div className={`split-bar ${tone === 'calls' ? 'calls' : ''}`} style={{ height }} aria-hidden="true">
       <span className="split-mine" style={{ width: `${mineShare}%` }} />
       <span className="split-partner" style={{ width: `${100 - mineShare}%` }} />
     </div>

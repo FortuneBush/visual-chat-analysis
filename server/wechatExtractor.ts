@@ -259,10 +259,15 @@ function describe(localType: bigint, raw: string): { type: TypeCode; content: st
       return { type: '1', content: raw }
     case 3:
       return { type: '3', content: '[图片]' }
-    case 34:
-      return { type: '34', content: '[语音]' }
-    case 43:
-      return { type: '43', content: '[视频]' }
+    case 34: {
+      // voicelength is in milliseconds
+      const seconds = Math.round(Number(xmlAttr(raw, 'voicelength')) / 1000)
+      return { type: '34', content: seconds > 0 ? `[语音] ${seconds}秒` : '[语音]' }
+    }
+    case 43: {
+      const seconds = Number(xmlAttr(raw, 'playlength'))
+      return { type: '43', content: seconds > 0 ? `[视频] ${seconds}秒` : '[视频]' }
+    }
     case 47:
       return { type: '47', content: '[表情]' }
     case 42: {
@@ -274,8 +279,11 @@ function describe(localType: bigint, raw: string): { type: TypeCode; content: st
       return { type: '49', content: place ? `[位置] ${place}` : '[位置]' }
     }
     case 50: {
+      // e.g. "通话时长 01:49", "对方无应答", "已取消"; room_type 0 is a video call, 1 a voice call
       const detail = xmlTag(raw, 'msg')
-      return { type: '50', content: detail ? `[通话] ${detail}` : '[通话]' }
+      const room = xmlTag(raw, 'room_type')
+      const kind = room === '0' ? '视频通话' : room === '1' ? '语音通话' : '通话'
+      return { type: '50', content: detail ? `[${kind}] ${detail}` : `[${kind}]` }
     }
     case 49: {
       const subType = Number(localType >> 32n) || Number(xmlTag(raw, 'type')) || 0

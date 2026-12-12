@@ -9,7 +9,10 @@
  *   - <我>与<TA>的聊天档案.pdf   (with --pdf) every analysis page laid out like the web page, printed by local Edge/Chrome
  *
  * Options:
- *   --input, -i      chat export (.json / .csv / .txt) — required
+ *   --input, -i      chat export (.json / .csv / .txt)
+ *   --wechat         instead of a file: read this contact (remark, nickname or wxid) straight from the
+ *                    local WeChat databases, which also carries call and voice-message lengths
+ *   --wechat-dir     a decrypted database folder to read from (default: live decrypt, else JunHaiChatExport)
  *   --out-dir        output folder (default: exports)
  *   --me             sender name in the file that is "me" (only needed when it can't be detected)
  *   --my-name        display name for me      (default: the sender name)
@@ -36,6 +39,8 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const { values: args } = parseArgs({
   options: {
     input: { type: 'string', short: 'i' },
+    wechat: { type: 'string' },
+    'wechat-dir': { type: 'string' },
     'out-dir': { type: 'string' },
     me: { type: 'string' },
     'my-name': { type: 'string' },
@@ -62,20 +67,19 @@ const datePattern = /^\d{4}-\d{2}-\d{2}$/
 for (const key of ['anniversary', 'from', 'to']) {
   if (args[key] && !datePattern.test(args[key])) fail(`--${key} 需要 YYYY-MM-DD 格式，收到「${args[key]}」`)
 }
-if (!args.input) fail('请用 --input 指定聊天导出文件，例如：npm run snapshot -- --input "D:/路径/chat_某某.json" --pdf')
-const inputPath = resolve(args.input)
-if (!existsSync(inputPath)) fail(`找不到文件：${inputPath}`)
+if (!args.input && !args.wechat) {
+  fail('请用 --input 指定聊天导出文件，或用 --wechat 指定微信联系人，例如：npm run snapshot -- --wechat 某某 --pdf')
+}
+const inputPath = args.input ? resolve(args.input) : ''
+if (inputPath && !existsSync(inputPath)) fail(`找不到文件：${inputPath}`)
 
 /* ------------------------------------------------------------------ parse */
 
-async function loadLibrary() {
+async function loadLibrary(exports) {
   const { build } = await import('esbuild')
   const result = await build({
     stdin: {
-      contents: [
-        "export { parseChatFile, applyParticipantRoles } from './src/lib/importer.ts'",
-        "export { encodeSnapshotRows } from './src/lib/snapshot.ts'",
-      ].join('\n'),
+      contents: exports.join('\n'),
       resolveDir: root,
       loader: 'ts',
     },
@@ -95,9 +99,47 @@ async function loadLibrary() {
   }
 }
 
-step(`读取 ${basename(inputPath)}`)
-const lib = await loadLibrary()
-const parsed = lib.parseChatFile(await readFile(inputPath, 'utf8'), basename(inputPath))
+/** Reads one private chat straight from the local WeChat databases (the same code the import page uses). */
+async function readFromWeChat(query) {
+  const wechat = await loadLibrary([
+    "export { listSessions, extractChat, resolveDecryptedDir } from './server/wechatExtractor.ts'",
+    "export { loadKeyMap, resolveDbStorage, ensureDecryptedDir } from './server/wechatDecryptor.ts'",
+  ])
+  let dir = args['wechat-dir'] ? wechat.resolveDecryptedDir(args['wechat-dir']) : null
+  if (args['wechat-dir'] && !dir) fail(`在 ${args['wechat-dir']} 里没有找到解密后的微信数据库`)
+  if (!dir) {
+    const keyMap = wechat.loadKeyMap()
+    const dbStorage = wechat.resolveDbStorage()
+    if (dbStorage && Object.keys(keyMap).length) {
+      const status = wechat.ensureDecryptedDir(dbStorage, keyMap)
+      dir = wechat.resolveDecryptedDir(status.dir)
+      if (dir) step(`已解密本机微信数据库（更新 ${status.decrypted} 个，沿用 ${status.reused} 个）`)
+    }
+  }
+  dir ??= wechat.resolveDecryptedDir()
+  if (!dir) fail('没有可用的微信数据。先在网站的「导入聊天」页完成一次微信提取，或用 --wechat-dir 指定解密目录。')
+
+  const needle = query.trim().toLowerCase()
+  const sessions = wechat.listSessions(dir).sessions
+  const exact = sessions.filter((session) => [session.username, session.remark, session.nickname, session.name].some((value) => value?.toLowerCase() === needle))
+  const matches = exact.length ? exact : sessions.filter((session) => [session.remark, session.nickname, session.name].some((value) => value?.toLowerCase().includes(needle)))
+  if (!matches.length) fail(`没有找到名字包含「${query}」的私聊联系人`)
+  if (matches.length > 1) {
+    fail(`「${query}」匹配到多个联系人，请写得更完整或直接用 wxid：\n${matches.slice(0, 8).map((session) => `  ${session.name}（${session.username}）`).join('\n')}`)
+  }
+  const result = wechat.extractChat(dir, matches[0].username)
+  return { text: JSON.stringify(result), name: `chat_${result.session.name}.json` }
+}
+
+const lib = await loadLibrary([
+  "export { parseChatFile, applyParticipantRoles } from './src/lib/importer.ts'",
+  "export { encodeSnapshotRows } from './src/lib/snapshot.ts'",
+])
+const source = args.wechat
+  ? await readFromWeChat(args.wechat)
+  : { text: await readFile(inputPath, 'utf8'), name: basename(inputPath) }
+step(`读取 ${source.name}${args.wechat ? '（来自本机微信数据库）' : ''}`)
+const parsed = lib.parseChatFile(source.text, source.name)
 if (parsed.status === 'error') fail(parsed.diagnostics.find((item) => item.severity === 'error')?.message ?? '解析失败')
 
 const roleMap = {}
@@ -132,7 +174,7 @@ step(`${messages.length.toLocaleString('zh-CN')} 条消息 · ${profile.myName} 
 
 const payload = {
   version: 1,
-  sourceName: basename(inputPath),
+  sourceName: source.name,
   generatedAt: new Date().toISOString(),
   profile,
   defaultRange,

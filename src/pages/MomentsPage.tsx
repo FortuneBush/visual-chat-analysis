@@ -9,6 +9,7 @@ import {
   MessagesSquare,
   Moon,
   MoveRight,
+  PhoneCall,
   Quote,
   Sparkles,
   TrendingUp,
@@ -31,6 +32,7 @@ const kindMeta: Record<MilestoneKind, { icon: LucideIcon; tone: 'mint' | 'coral'
   session: { icon: MessagesSquare, tone: 'mint', label: '记录' },
   latenight: { icon: Moon, tone: 'lilac', label: '深夜' },
   phrase: { icon: Heart, tone: 'coral', label: '第一次' },
+  call: { icon: PhoneCall, tone: 'gold', label: '通话' },
 }
 
 function nextAnniversaries(anniversary: string, today: string) {

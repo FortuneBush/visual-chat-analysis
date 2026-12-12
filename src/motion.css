@@ -1129,3 +1129,10 @@ button.calendar-cell:hover,
   filter: drop-shadow(0 8px 18px rgba(217, 121, 98, 0.4));
   animation: heartbeat 1.4s ease-in-out infinite;
 }
+
+/* clipped gradient text leaves a faint box in some PDF renderers */
+.print-mode .hero-copy h1 {
+  color: var(--ink);
+  background: none;
+  -webkit-text-fill-color: currentColor;
+}

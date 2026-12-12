@@ -15,6 +15,7 @@ import type {
   Speaker,
   TrendPoint,
 } from '../types'
+import { formatDuration, parseCall } from './media'
 import { addDays, daysBetween, pad, weekdayIndex, weekStart } from './time'
 
 /** A message after this much silence opens a new conversation. */
@@ -517,6 +518,36 @@ export function buildMilestones(messages: ChatMessage[], analytics: ChatAnalytic
       speaker: latest.speaker,
       messageId: latest.id,
     })
+  }
+
+  // calls: the first one, the first video call and the longest
+  let firstCall: ChatMessage | null = null
+  let firstVideoCall: ChatMessage | null = null
+  let longestCall: { message: ChatMessage; seconds: number; video: boolean } | null = null
+  let callSeconds = 0
+  for (const message of messages) {
+    if (message.type !== 'call') continue
+    const info = parseCall(message.content)
+    if (info.status !== 'connected') continue
+    firstCall ??= message
+    if (info.kind === 'video') firstVideoCall ??= message
+    callSeconds += info.seconds
+    if (info.seconds > (longestCall?.seconds ?? 0)) longestCall = { message, seconds: info.seconds, video: info.kind === 'video' }
+  }
+  const callMilestone = (id: string, message: ChatMessage, title: string, detail: string) => {
+    milestones.push({ id, kind: 'call', date: message.date, title, detail, speaker: message.speaker, messageId: message.id })
+  }
+  if (firstCall) callMilestone('call-first', firstCall, '第一通电话', `${name(firstCall.speaker)} 在 ${firstCall.time} 拨出`)
+  if (firstVideoCall && firstVideoCall.id !== firstCall?.id) {
+    callMilestone('call-first-video', firstVideoCall, '第一次视频通话', `${name(firstVideoCall.speaker)} 在 ${firstVideoCall.time} 拨出`)
+  }
+  if (longestCall && longestCall.seconds >= 60) {
+    callMilestone(
+      'call-longest',
+      longestCall.message,
+      `最长的一通电话 · ${formatDuration(longestCall.seconds)}`,
+      `${name(longestCall.message.speaker)} 拨出的${longestCall.video ? '视频' : '语音'}通话；到这时为止，你们一共打了 ${formatDuration(callSeconds)} 的电话`,
+    )
   }
 
   const phraseTargets: Array<[string, RegExp]> = [['第一次说「晚安」', /晚安/], ['第一次说「想你」', /想你/], ['第一次说「喜欢你」或「爱你」', /喜欢你|爱你/], ['第一次叫「老公」或「老婆」', /老公|老婆/]]

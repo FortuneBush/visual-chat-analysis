@@ -2,9 +2,11 @@ import { Heart } from 'lucide-react'
 import { useEffect } from 'react'
 import { formatLongDate, formatNumber } from '../lib/format'
 import type { Insight } from '../lib/insights'
+import type { MediaAnalytics } from '../lib/media'
 import { daysBetween, toDateString } from '../lib/time'
 import type { ChatAnalytics, LanguageAnalytics, Milestone, Profile } from '../types'
 import LanguagePage from './LanguagePage'
+import MediaPage from './MediaPage'
 import MomentsPage from './MomentsPage'
 import OverviewPage from './OverviewPage'
 import RhythmPage from './RhythmPage'
@@ -26,6 +28,7 @@ export default function PrintReport({
   analytics,
   previous,
   language,
+  media,
   milestones,
   insights,
   profile,
@@ -36,6 +39,7 @@ export default function PrintReport({
   analytics: ChatAnalytics
   previous: { total: number; averagePerDay: number } | null
   language: LanguageAnalytics
+  media: MediaAnalytics | null
   milestones: Milestone[]
   insights: Insight[]
   profile: Profile
@@ -85,6 +89,11 @@ export default function PrintReport({
       <section className="print-section">
         <LanguagePage analytics={analytics} language={language} profile={profile} controls={rangeCaption} onSearch={noop} onOpenReplay={noop} />
       </section>
+      {media?.hasAnything ? (
+        <section className="print-section">
+          <MediaPage media={media} profile={profile} controls={rangeCaption} onOpenReplay={noop} />
+        </section>
+      ) : null}
       <section className="print-section">
         <MomentsPage milestones={milestones} profile={profile} firstDate={firstDate} lastDate={lastDate} totalMessages={totalMessages} onOpenReplay={noop} />
       </section>

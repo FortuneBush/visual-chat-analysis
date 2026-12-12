@@ -1,5 +1,6 @@
 import {
   Activity,
+  AudioLines,
   CalendarDays,
   ChevronDown,
   Download,
@@ -35,24 +36,27 @@ import {
 import { formatNumber, formatShortDate } from './lib/format'
 import { applyParticipantRoles, parseChatFile } from './lib/importer'
 import { buildInsights } from './lib/insights'
+import { buildMedia } from './lib/media'
 import { clearArchive, downloadBlob, loadArchive, loadProfile, saveArchive, saveProfile } from './lib/storage'
 import { loadDefaultArchive, snapshot, type Snapshot } from './lib/snapshot'
 import { daysBetween, toDateString } from './lib/time'
 import OverviewPage from './pages/OverviewPage'
 import ReplayPage, { type ReplayTarget } from './pages/ReplayPage'
 import LanguagePage from './pages/LanguagePage'
+import MediaPage from './pages/MediaPage'
 import MomentsPage from './pages/MomentsPage'
 import PrintReport from './pages/PrintReport'
 import RhythmPage from './pages/RhythmPage'
 import SettingsPage from './pages/SettingsPage'
 import type { ChatImportResult, ChatMessage, LanguageAnalytics, Profile, Speaker } from './types'
 
-export type AppView = 'overview' | 'rhythm' | 'language' | 'moments' | 'replay' | 'import' | 'settings' | 'print'
+export type AppView = 'overview' | 'rhythm' | 'language' | 'media' | 'moments' | 'replay' | 'import' | 'settings' | 'print'
 
 const allNavItems: Array<{ id: AppView; label: string; icon: LucideIcon; group: 'analysis' | 'manage' }> = [
   { id: 'overview', label: '消息总览', icon: LayoutDashboard, group: 'analysis' },
   { id: 'rhythm', label: '互动节奏', icon: Activity, group: 'analysis' },
   { id: 'language', label: '语言线索', icon: MessageSquareQuote, group: 'analysis' },
+  { id: 'media', label: '声音与画面', icon: AudioLines, group: 'analysis' },
   { id: 'moments', label: '关键时刻', icon: Sparkles, group: 'analysis' },
   { id: 'replay', label: '聊天回放', icon: MessagesSquare, group: 'analysis' },
   { id: 'import', label: '导入聊天', icon: Upload, group: 'manage' },
@@ -66,6 +70,7 @@ const viewTitles: Record<AppView, string> = {
   overview: '消息总览',
   rhythm: '互动节奏',
   language: '语言线索',
+  media: '声音与画面',
   moments: '关键时刻',
   replay: '聊天回放',
   import: '导入聊天',
@@ -203,6 +208,10 @@ function App() {
       cancelAnimationFrame(second)
     }
   }, [needsLanguage, filtered, languageResult])
+  const media = useMemo(
+    () => (view === 'media' || view === 'print' ? buildMedia(filtered, analytics.spanDays) : null),
+    [view, filtered, analytics.spanDays],
+  )
   const milestones = useMemo(() => {
     if (view !== 'moments' && view !== 'print') return []
     return buildMilestones(messages, buildAnalytics(messages, resolveRange(messages, 'all', { start: '', end: '' })), profile)
@@ -438,6 +447,8 @@ function App() {
             onOpenReplay={openReplay}
           />
         ) : <LanguageSkeleton count={filtered.length} />
+      case 'media':
+        return media ? <MediaPage media={media} profile={profile} controls={rangeControls} onOpenReplay={openReplay} /> : null
       case 'moments':
         return (
           <MomentsPage
@@ -475,6 +486,7 @@ function App() {
             analytics={analytics}
             previous={previous}
             language={language}
+            media={media}
             milestones={milestones}
             insights={insights}
             profile={profile}

@@ -125,6 +125,7 @@ export type MilestoneKind =
   | 'session'
   | 'latenight'
   | 'phrase'
+  | 'call'
 
 export interface Milestone {
   id: string
