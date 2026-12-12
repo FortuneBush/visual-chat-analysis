@@ -1,0 +1,193 @@
+/**
+ * `npm run share` — temporarily share the default archive with someone over the internet.
+ *
+ * Unlike `npm run dev`, this server has NO /api/wechat endpoints: it only serves the built
+ * page (dist/) and local/default-archive.json, so a visitor cannot list other chats or
+ * trigger key extraction. Every request needs a random key that is created on each start;
+ * the share link carries it once and it is then kept in a cookie.
+ *
+ * The public address comes from an SSH tunnel to localhost.run (no install needed).
+ * Stop with Ctrl+C: the link and its key stop working at once.
+ */
+import { spawn } from 'node:child_process'
+import { randomBytes, timingSafeEqual } from 'node:crypto'
+import { existsSync, readFileSync, statSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { extname, join, normalize, resolve, sep } from 'node:path'
+import { gzipSync } from 'node:zlib'
+
+const root = process.cwd()
+const distDir = resolve(root, 'dist')
+const archivePath = resolve(root, 'local', 'default-archive.json')
+const port = Number(process.env.SHARE_PORT || 4173)
+const key = process.env.SHARE_KEY || randomBytes(18).toString('base64url')
+const cookieName = 'share_key'
+
+if (!existsSync(join(distDir, 'index.html'))) {
+  console.error('没有找到 dist/index.html，请先运行 npm run build')
+  process.exit(1)
+}
+if (!existsSync(archivePath)) {
+  console.error('没有找到 local/default-archive.json，请先运行 npm run set-default')
+  process.exit(1)
+}
+
+const types = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+}
+
+function sameKey(value) {
+  if (!value) return false
+  const a = Buffer.from(value)
+  const b = Buffer.from(key)
+  return a.length === b.length && timingSafeEqual(a, b)
+}
+
+function cookieKey(req) {
+  const match = (req.headers.cookie || '').match(new RegExp(`(?:^|;\\s*)${cookieName}=([^;]+)`))
+  return match ? decodeURIComponent(match[1]) : ''
+}
+
+// files are small and fixed while sharing, so keep them gzipped in memory: the tunnel is slow
+const cache = new Map()
+function load(file) {
+  let entry = cache.get(file)
+  if (!entry) {
+    const raw = readFileSync(file)
+    entry = { raw, gzip: gzipSync(raw, { level: 9 }) }
+    cache.set(file, entry)
+  }
+  return entry
+}
+
+function sendFile(req, res, file) {
+  const { raw, gzip } = load(file)
+  const useGzip = /\bgzip\b/.test(req.headers['accept-encoding'] || '')
+  const body = useGzip ? gzip : raw
+  res.writeHead(200, {
+    'Content-Type': types[extname(file)] || 'application/octet-stream',
+    'Content-Length': body.length,
+    ...(useGzip ? { 'Content-Encoding': 'gzip' } : {}),
+    Vary: 'Accept-Encoding',
+    'Cache-Control': 'no-store',
+    'X-Robots-Tag': 'noindex, nofollow',
+    'Referrer-Policy': 'no-referrer',
+  })
+  res.end(req.method === 'HEAD' ? undefined : body)
+}
+
+const server = createServer((req, res) => {
+  const url = new URL(req.url || '/', 'http://share.local')
+
+  // the share link: ?key=... → remember it in a cookie, then drop it from the address bar
+  const linkKey = url.searchParams.get('key')
+  if (linkKey !== null) {
+    if (!sameKey(linkKey)) {
+      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' })
+      return res.end('链接已失效')
+    }
+    res.writeHead(302, {
+      'Set-Cookie': `${cookieName}=${encodeURIComponent(key)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=86400`,
+      Location: '/',
+    })
+    return res.end()
+  }
+
+  if (!sameKey(cookieKey(req))) {
+    res.writeHead(401, { 'Content-Type': 'text/plain; charset=utf-8' })
+    return res.end('请使用完整的分享链接打开')
+  }
+
+  if (url.pathname === '/api/default-archive') {
+    if (req.method !== 'GET') {
+      res.writeHead(405)
+      return res.end()
+    }
+    return sendFile(req, res, archivePath)
+  }
+  // the WeChat extractor is never available here
+  if (url.pathname.startsWith('/api/')) {
+    res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' })
+    return res.end(JSON.stringify({ error: '分享模式下不可用' }))
+  }
+
+  let file = normalize(join(distDir, decodeURIComponent(url.pathname)))
+  if (file !== distDir && !file.startsWith(distDir + sep)) {
+    res.writeHead(400)
+    return res.end()
+  }
+  if (!existsSync(file) || statSync(file).isDirectory()) file = join(distDir, 'index.html')
+  sendFile(req, res, file)
+})
+
+server.listen(port, '127.0.0.1', () => {
+  console.log(`分享服务已启动：http://127.0.0.1:${port}/?key=${key}`)
+  if (process.argv.includes('--no-tunnel')) return
+  openTunnel()
+})
+
+// Free SSH tunnels; pick one with SHARE_TUNNEL. pinggy is much faster (localhost.run measured
+// ~3 KB/s, too slow for the archive) but a free pinggy tunnel ends after 60 minutes and is
+// then reopened under a new address.
+const tunnels = {
+  pinggy: {
+    args: ['-p', '443', '-R', `0:127.0.0.1:${port}`, 'a.pinggy.io'],
+    url: /https:\/\/[a-z0-9-]+\.(?:run\.pinggy-free\.link|free\.pinggy\.net|[a-z0-9.-]*pinggy\.link)/,
+  },
+  'localhost.run': {
+    args: ['-R', `80:127.0.0.1:${port}`, 'nokey@localhost.run'],
+    url: /https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*\.lhr\.life/,
+  },
+}
+const tunnelName = process.env.SHARE_TUNNEL || 'pinggy'
+if (!tunnels[tunnelName]) {
+  console.error(`未知的 SHARE_TUNNEL：${tunnelName}（可选：${Object.keys(tunnels).join('、')}）`)
+  process.exit(1)
+}
+
+let tunnel
+function openTunnel() {
+  const { args, url } = tunnels[tunnelName]
+  console.log(`正在建立公网隧道（${tunnelName}）…`)
+  tunnel = spawn('ssh', [
+    '-T',
+    '-o', 'StrictHostKeyChecking=accept-new',
+    '-o', 'ServerAliveInterval=30',
+    '-o', 'ExitOnForwardFailure=yes',
+    ...args,
+  ], { stdio: ['ignore', 'pipe', 'pipe'] })
+
+  let printed = ''
+  const onData = (chunk) => {
+    const match = chunk.toString().match(url)
+    if (match && match[0] !== printed) {
+      printed = match[0]
+      console.log(`\n分享链接：${printed}/?key=${key}\n（按 Ctrl+C 停止分享，链接随即失效）`)
+    }
+  }
+  tunnel.stdout.on('data', onData)
+  tunnel.stderr.on('data', onData)
+  tunnel.on('exit', (code) => {
+    console.log(`隧道已断开（${code}），5 秒后重连；重连后地址会变，请重新发送新链接`)
+    setTimeout(openTunnel, 5000)
+  })
+}
+
+function stop() {
+  if (tunnel) {
+    tunnel.removeAllListeners('exit')
+    tunnel.kill()
+  }
+  server.close()
+  process.exit(0)
+}
+process.on('SIGINT', stop)
+process.on('SIGTERM', stop)

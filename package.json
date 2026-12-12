@@ -8,7 +8,8 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "snapshot": "node scripts/snapshot.mjs",
-    "set-default": "node scripts/snapshot.mjs --as-default"
+    "set-default": "node scripts/snapshot.mjs --as-default",
+    "share": "npm run build && node scripts/share.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.468.0",
