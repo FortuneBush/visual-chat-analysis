@@ -1,6 +1,6 @@
 import { AlertTriangle, FolderOpen, KeyRound, LoaderCircle, MessageCircleHeart, RefreshCw, Search, Sparkles, Wand2, Zap } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { autoImportKeys, BridgeUnavailableError, fetchChat, fetchSessions, importKeys, loadSavedDir, saveDir, type SessionListing, type WeChatSession } from '../lib/wechatBridge'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { autoImportKeys, BridgeUnavailableError, fetchChat, fetchSessions, fetchStatus, importKeys, loadSavedDir, saveDir, type SessionListing, type WeChatSession } from '../lib/wechatBridge'
 
 interface WeChatExtractPanelProps {
   /** Receives the extracted chat as importer-ready JSON text. */
@@ -9,6 +9,7 @@ interface WeChatExtractPanelProps {
 
 type Status =
   | { kind: 'loading' }
+  | { kind: 'scanning' }
   | { kind: 'ready'; listing: SessionListing }
   | { kind: 'unavailable'; message: string }
   | { kind: 'error'; message: string }
@@ -42,11 +43,31 @@ export default function WeChatExtractPanel({ onExtracted }: WeChatExtractPanelPr
   const [keyText, setKeyText] = useState('')
   const [keyBusy, setKeyBusy] = useState(false)
   const [keyMsg, setKeyMsg] = useState('')
+  const autoTried = useRef(false)
 
   const connect = useCallback(async (dir: string) => {
     setStatus({ kind: 'loading' })
     setExtractError('')
     try {
+      // First visit with no keys yet but WeChat data present → extract keys from memory automatically.
+      if (!autoTried.current) {
+        autoTried.current = true
+        let canAuto = false
+        try {
+          const s = await fetchStatus()
+          canAuto = !s.canLive && Boolean(s.dbStorage) && s.keyCount === 0
+        } catch {
+          // status unavailable (static host etc.) — skip auto-scan, fall through
+        }
+        if (canAuto) {
+          setStatus({ kind: 'scanning' })
+          try {
+            await autoImportKeys()
+          } catch {
+            // scan failed (WeChat not running, etc.) — fall back to whatever source is available
+          }
+        }
+      }
       const listing = await fetchSessions(dir)
       saveDir(dir)
       setStatus({ kind: 'ready', listing })
@@ -84,7 +105,7 @@ export default function WeChatExtractPanel({ onExtracted }: WeChatExtractPanelPr
 
   const autoScan = async () => {
     setKeyBusy(true)
-    setKeyMsg('正在从运行中的微信内存里提取密钥，约需 1–2 分钟，请勿关闭微信…')
+    setKeyMsg('正在从运行中的微信内存里提取密钥，约 10–30 秒，请勿关闭微信…')
     try {
       const { added, total } = await autoImportKeys()
       setKeyMsg(`已自动获取 ${added} 把新密钥（共 ${total} 把），正在用实时数据重新读取…`)
@@ -125,9 +146,11 @@ export default function WeChatExtractPanel({ onExtracted }: WeChatExtractPanelPr
               {status.listing.mode === 'live' ? '实时' : '导出'} · {status.listing.sessions.length} 个私聊
             </span>
           )
-          : status.kind === 'loading'
-            ? <span className="import-status neutral"><LoaderCircle size={13} className="spin" /> 正在读取</span>
-            : <span className="import-status warning"><AlertTriangle size={13} /> 未连接</span>}
+          : status.kind === 'scanning'
+            ? <span className="import-status neutral"><LoaderCircle size={13} className="spin" /> 获取密钥中</span>
+            : status.kind === 'loading'
+              ? <span className="import-status neutral"><LoaderCircle size={13} className="spin" /> 正在读取</span>
+              : <span className="import-status warning"><AlertTriangle size={13} /> 未连接</span>}
       </div>
 
       <form
@@ -164,7 +187,7 @@ export default function WeChatExtractPanel({ onExtracted }: WeChatExtractPanelPr
             {keyBusy ? <LoaderCircle size={14} className="spin" /> : <Wand2 size={14} />}
             {keyBusy ? '处理中…' : '自动获取密钥（从运行中的微信）'}
           </button>
-          <span className="wechat-keys-hint">需要微信正在运行并已登录。首次约 1–2 分钟，读取微信进程内存，全程本地。</span>
+          <span className="wechat-keys-hint">需要微信正在运行并已登录。首次约 10–30 秒，读取微信进程内存，全程本地。</span>
         </div>
         {keyMsg ? <div className="wechat-keys-msg">{keyMsg}</div> : null}
         <details className="wechat-keys-manual">
@@ -185,6 +208,16 @@ export default function WeChatExtractPanel({ onExtracted }: WeChatExtractPanelPr
           </div>
         </details>
       </details>
+
+      {status.kind === 'scanning' ? (
+        <div className="wechat-notice">
+          <LoaderCircle size={15} className="spin" />
+          <div>
+            <strong>正在从运行中的微信获取数据库密钥…</strong>
+            <span>首次约 10–30 秒，读取微信进程内存，全程本地，请勿关闭微信。之后会自动缓存，不再重复。</span>
+          </div>
+        </div>
+      ) : null}
 
       {status.kind === 'loading' ? (
         <div className="wechat-meta"><span>首次启用实时解密时需要解密本机数据库，可能需要几十秒，请稍候…</span></div>

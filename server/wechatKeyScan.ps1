@@ -28,8 +28,10 @@ Get-ChildItem -Path $DbStorage -Recurse -Filter *.db -File -ErrorAction Silently
 }
 if($saltHexes.Count -eq 0){ Fail "no_databases" }
 
-$pids = (Get-Process Weixin -ErrorAction SilentlyContinue).Id
-if(-not $pids){ Fail "weixin_not_running" }
+# Largest process first: WCDB caches every key in one process (usually the biggest), so we
+# scan in descending memory order and stop at the first process that yields keys.
+$procList = @(Get-Process Weixin -ErrorAction SilentlyContinue | Sort-Object WorkingSet64 -Descending)
+if($procList.Count -eq 0){ Fail "weixin_not_running" }
 
 $cs = @"
 using System; using System.Collections.Generic; using System.Runtime.InteropServices;
@@ -40,10 +42,12 @@ public class KeyScan {
   [StructLayout(LayoutKind.Sequential)] public struct MBI { public IntPtr Base; public IntPtr Alloc; public uint AllocProt; public IntPtr Size; public uint State; public uint Protect; public uint Type; }
   [DllImport("kernel32.dll")] public static extern IntPtr VirtualQueryEx(IntPtr h, IntPtr addr, out MBI mbi, uint len);
   public static IntPtr Open(int pid){ return OpenProcess(0x0010|0x0400, false, pid); }
+  // Only committed, private (heap) PAGE_READWRITE regions: that is where WCDB caches the key
+  // strings, and it skips the large mapped/image/paged-out memory that makes scanning slow.
   public static List<long[]> Regions(IntPtr h){ var list=new List<long[]>(); long addr=0; MBI m; int sz=Marshal.SizeOf(typeof(MBI));
     while(VirtualQueryEx(h,(IntPtr)addr,out m,(uint)sz)!=IntPtr.Zero){ long b=(long)m.Base; long s=(long)m.Size; if(s<=0){addr=b+0x1000;continue;}
-      bool commit=m.State==0x1000; uint p=m.Protect&0xFF; bool rw=(p==0x04||p==0x40||p==0x02||p==0x20);
-      if(commit&&rw) list.Add(new long[]{b,s}); addr=b+s; } return list; }
+      bool commit=m.State==0x1000; bool rw=(m.Protect&0xFF)==0x04; bool priv=m.Type==0x20000;
+      if(commit&&rw&&priv) list.Add(new long[]{b,s}); addr=b+s; } return list; }
   public static byte[] Read(IntPtr h, long addr, int len){ byte[] buf; try{ buf=new byte[len]; }catch{ return null; } IntPtr got;
     if(ReadProcessMemory(h,(IntPtr)addr,buf,len,out got)&&(long)got==len) return buf; return null; }
   static bool IsHex(byte c){ return (c>=48&&c<=57)||(c>=97&&c<=102); }
@@ -90,17 +94,18 @@ for($i=0;$i -lt $n;$i++){
 $found = New-Object 'bool[]' $n
 $result = @{}
 
-foreach($procId in $pids){
-  $h=[KeyScan]::Open($procId); if($h -eq [IntPtr]::Zero){ continue }
+foreach($pr in $procList){
+  $h=[KeyScan]::Open($pr.Id); if($h -eq [IntPtr]::Zero){ continue }
   try{
     foreach($rg in [KeyScan]::Regions($h)){
-      if($rg[1] -gt 128MB){ continue }
+      if($rg[1] -gt 16MB){ continue }
       $buf=[KeyScan]::Read($h,$rg[0],[int]$rg[1]); if($buf -eq $null){ continue }
       foreach($hit in [KeyScan]::Scan($buf,$salts,$byFirst,$found,$saltHexStr)){
         $parts=$hit.Split(':'); $result[$parts[0]]=$parts[1]
       }
     }
   } finally { [KeyScan]::CloseHandle($h)|Out-Null }
+  if($result.Count -gt 0){ break }  # keys all live in one process; stop once we've found it
 }
 
 # emit JSON
