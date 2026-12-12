@@ -4,6 +4,7 @@ import App from './App'
 import './styles.css'
 import './workbench.css'
 import './motion.css'
+import './story.css'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

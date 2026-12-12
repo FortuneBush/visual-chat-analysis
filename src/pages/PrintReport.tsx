@@ -3,11 +3,13 @@ import { useEffect } from 'react'
 import { formatLongDate, formatNumber } from '../lib/format'
 import type { Insight } from '../lib/insights'
 import type { MediaAnalytics } from '../lib/media'
+import type { Trends } from '../lib/trends'
 import { daysBetween, toDateString } from '../lib/time'
 import type { ChatAnalytics, LanguageAnalytics, Milestone, Profile } from '../types'
 import LanguagePage from './LanguagePage'
 import MediaPage from './MediaPage'
 import MomentsPage from './MomentsPage'
+import TrendsPage from './TrendsPage'
 import OverviewPage from './OverviewPage'
 import RhythmPage from './RhythmPage'
 
@@ -29,6 +31,7 @@ export default function PrintReport({
   previous,
   language,
   media,
+  trends,
   milestones,
   insights,
   profile,
@@ -40,6 +43,7 @@ export default function PrintReport({
   previous: { total: number; averagePerDay: number } | null
   language: LanguageAnalytics
   media: MediaAnalytics | null
+  trends: Trends
   milestones: Milestone[]
   insights: Insight[]
   profile: Profile
@@ -81,8 +85,13 @@ export default function PrintReport({
       </section>
 
       <section className="print-section">
-        <OverviewPage analytics={analytics} previous={previous} profile={profile} insights={insights} controls={rangeCaption} togetherDays={togetherDays} onOpenReplay={noop} />
+        <OverviewPage analytics={analytics} previous={previous} profile={profile} insights={insights} controls={rangeCaption} togetherDays={togetherDays} companion={trends.companion} onOpenReplay={noop} />
       </section>
+      {trends.periods.length >= 2 ? (
+        <section className="print-section">
+          <TrendsPage trends={trends} profile={profile} controls={rangeCaption} onOpenReplay={noop} />
+        </section>
+      ) : null}
       <section className="print-section">
         <RhythmPage analytics={analytics} profile={profile} controls={rangeCaption} onOpenReplay={noop} />
       </section>

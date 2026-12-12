@@ -1,6 +1,8 @@
 import {
   Activity,
   AudioLines,
+  Clapperboard,
+  LineChart,
   CalendarDays,
   ChevronDown,
   Download,
@@ -37,6 +39,7 @@ import { formatNumber, formatShortDate } from './lib/format'
 import { applyParticipantRoles, parseChatFile } from './lib/importer'
 import { buildInsights } from './lib/insights'
 import { buildMedia } from './lib/media'
+import { buildTrends } from './lib/trends'
 import { clearArchive, downloadBlob, loadArchive, loadProfile, saveArchive, saveProfile } from './lib/storage'
 import { loadDefaultArchive, snapshot, type Snapshot } from './lib/snapshot'
 import { daysBetween, toDateString } from './lib/time'
@@ -47,13 +50,17 @@ import MediaPage from './pages/MediaPage'
 import MomentsPage from './pages/MomentsPage'
 import PrintReport from './pages/PrintReport'
 import RhythmPage from './pages/RhythmPage'
+import StoryPage from './pages/StoryPage'
+import TrendsPage from './pages/TrendsPage'
 import SettingsPage from './pages/SettingsPage'
 import type { ChatImportResult, ChatMessage, LanguageAnalytics, Profile, Speaker } from './types'
 
-export type AppView = 'overview' | 'rhythm' | 'language' | 'media' | 'moments' | 'replay' | 'import' | 'settings' | 'print'
+export type AppView = 'overview' | 'story' | 'trends' | 'rhythm' | 'language' | 'media' | 'moments' | 'replay' | 'import' | 'settings' | 'print'
 
 const allNavItems: Array<{ id: AppView; label: string; icon: LucideIcon; group: 'analysis' | 'manage' }> = [
   { id: 'overview', label: '消息总览', icon: LayoutDashboard, group: 'analysis' },
+  { id: 'story', label: '回顾故事', icon: Clapperboard, group: 'analysis' },
+  { id: 'trends', label: '变化趋势', icon: LineChart, group: 'analysis' },
   { id: 'rhythm', label: '互动节奏', icon: Activity, group: 'analysis' },
   { id: 'language', label: '语言线索', icon: MessageSquareQuote, group: 'analysis' },
   { id: 'media', label: '声音与画面', icon: AudioLines, group: 'analysis' },
@@ -68,6 +75,8 @@ const navItems = snapshot ? allNavItems.filter((item) => item.group === 'analysi
 
 const viewTitles: Record<AppView, string> = {
   overview: '消息总览',
+  story: '回顾故事',
+  trends: '变化趋势',
   rhythm: '互动节奏',
   language: '语言线索',
   media: '声音与画面',
@@ -189,7 +198,7 @@ function App() {
     return { total: prevMessages.length, averagePerDay: Math.round(prevMessages.length / Math.max(1, activeDays)) }
   }, [messages, range, window_])
   // word segmentation is the slowest step, so only run it when a page needs it
-  const needsLanguage = view === 'language' || view === 'print' || shareOpen
+  const needsLanguage = view === 'language' || view === 'story' || view === 'print' || shareOpen
   // It blocks for a couple of seconds on large archives, so let the loading state paint first.
   const [languageResult, setLanguageResult] = useState<{ source: ChatMessage[]; value: LanguageAnalytics } | null>(null)
   const language = languageResult?.source === filtered ? languageResult.value : null
@@ -209,14 +218,20 @@ function App() {
     }
   }, [needsLanguage, filtered, languageResult])
   const media = useMemo(
-    () => (view === 'media' || view === 'print' ? buildMedia(filtered, analytics.spanDays) : null),
+    () => (view === 'media' || view === 'story' || view === 'print' ? buildMedia(filtered, analytics.spanDays) : null),
     [view, filtered, analytics.spanDays],
   )
   const milestones = useMemo(() => {
-    if (view !== 'moments' && view !== 'print') return []
+    if (view !== 'moments' && view !== 'story' && view !== 'print') return []
     return buildMilestones(messages, buildAnalytics(messages, resolveRange(messages, 'all', { start: '', end: '' })), profile)
   }, [view, messages, profile])
-  const insights = useMemo(() => buildInsights(analytics, profile, previous?.total ?? null), [analytics, profile, previous])
+  // per-month changes and the time spent on each other; one cheap pass, used by several pages
+  const trends = useMemo(() => buildTrends(filtered, analytics.spanDays), [filtered, analytics.spanDays])
+  const companion = trends.companion
+  const insights = useMemo(
+    () => buildInsights(analytics, profile, previous?.total ?? null, companion),
+    [analytics, profile, previous, companion],
+  )
 
   const togetherDays = useMemo(() => {
     const start = profile.anniversary || messages[0]?.date
@@ -224,8 +239,8 @@ function App() {
   }, [profile.anniversary, messages])
 
   const shareData = useMemo(
-    () => (language ? { analytics, language, profile, togetherDays } : null),
-    [analytics, language, profile, togetherDays],
+    () => (language ? { analytics, language, profile, togetherDays, callSeconds: companion.callSeconds } : null),
+    [analytics, language, profile, togetherDays, companion.callSeconds],
   )
 
   /* -------------------------------- actions -------------------------------- */
@@ -434,6 +449,8 @@ function App() {
             onBackToDashboard={() => setView('overview')}
           />
         )
+      case 'trends':
+        return <TrendsPage trends={trends} profile={profile} controls={rangeControls} onOpenReplay={openReplay} />
       case 'rhythm':
         return <RhythmPage analytics={analytics} profile={profile} controls={rangeControls} onOpenReplay={openReplay} />
       case 'language':
@@ -487,6 +504,7 @@ function App() {
             previous={previous}
             language={language}
             media={media}
+            trends={trends}
             milestones={milestones}
             insights={insights}
             profile={profile}
@@ -506,11 +524,16 @@ function App() {
             insights={insights}
             controls={rangeControls}
             togetherDays={togetherDays}
+            companion={companion}
             onOpenReplay={openReplay}
+            onPlayStory={() => setView('story')}
           />
         )
     }
   }
+
+  const exitStory = useCallback(() => setView('overview'), [setView])
+  const openShare = useCallback(() => setShareOpen(true), [])
 
   const mainRef = useRef<HTMLElement>(null)
   const scrolled = useScrolled()
@@ -625,6 +648,21 @@ function App() {
           <span>关系档案 · v0.2.0</span>
         </footer>
       </main>
+
+      {view === 'story' ? (
+        <StoryPage
+          analytics={analytics}
+          language={language}
+          media={media}
+          companion={companion}
+          milestones={milestones}
+          profile={profile}
+          togetherDays={togetherDays}
+          suspended={shareOpen}
+          onExit={exitStory}
+          onOpenShare={openShare}
+        />
+      ) : null}
 
       {shareOpen && shareData ? (
         <ShareCardDialog data={shareData} onClose={() => setShareOpen(false)} onDownloaded={() => showToast('纪念卡片已保存')} />

@@ -1,6 +1,7 @@
-import { CalendarHeart, Heart, MessageCircle, Sparkles } from 'lucide-react'
+import { CalendarHeart, Heart, MessageCircle, PhoneCall, Play, Sparkles } from 'lucide-react'
 import { useMemo, type ReactNode } from 'react'
 import type { DailyStat, Profile } from '../types'
+import { formatDuration } from '../lib/media'
 import { AnimatedNumber } from './motion'
 
 /** Turns the daily message counts into a smooth skyline along the bottom of the banner. */
@@ -44,14 +45,19 @@ export default function HeroBanner({
   totalMessages,
   activeDays,
   togetherDays,
+  callSeconds = 0,
   controls,
+  onPlayStory,
 }: {
   profile: Profile
   daily: DailyStat[]
   totalMessages: number
   activeDays: number
   togetherDays?: number
+  callSeconds?: number
   controls: ReactNode
+  /** Opens the full-screen recap; omitted in the print view. */
+  onPlayStory?: () => void
 }) {
   const skyline = useMemo(() => buildSkyline(daily), [daily])
 
@@ -113,7 +119,20 @@ export default function HeroBanner({
             <strong><AnimatedNumber value={activeDays} /></strong>
             <span>天</span>
           </div>
+          {callSeconds > 0 ? (
+            <div>
+              <PhoneCall size={15} aria-hidden="true" />
+              <span>通话</span>
+              <strong><AnimatedNumber value={callSeconds} format={formatDuration} /></strong>
+            </div>
+          ) : null}
         </div>
+        {onPlayStory ? (
+          <button type="button" className="story-launch" onClick={onPlayStory}>
+            <span className="story-launch-icon"><Play size={14} fill="currentColor" aria-hidden="true" /></span>
+            播放回顾故事
+          </button>
+        ) : null}
       </div>
       <div className="hero-banner-side hero-controls">{controls}</div>
     </section>

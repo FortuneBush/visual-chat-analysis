@@ -1,6 +1,7 @@
 import { Download, ImageDown, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { formatMinutes, formatNumber } from '../lib/format'
+import { formatDuration } from '../lib/media'
 import { downloadBlob } from '../lib/storage'
 import type { ChatAnalytics, LanguageAnalytics, Profile } from '../types'
 
@@ -25,6 +26,8 @@ interface CardData {
   language: LanguageAnalytics
   profile: Profile
   togetherDays: number
+  /** total connected call time in seconds, 0 when unknown */
+  callSeconds?: number
 }
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number, radius: number) {
@@ -44,7 +47,7 @@ function text(ctx: CanvasRenderingContext2D, value: string, x: number, y: number
   ctx.fillText(value, x, y)
 }
 
-function drawCard(canvas: HTMLCanvasElement, { analytics, language, profile, togetherDays }: CardData) {
+function drawCard(canvas: HTMLCanvasElement, { analytics, language, profile, togetherDays, callSeconds = 0 }: CardData) {
   const ctx = canvas.getContext('2d')
   if (!ctx) return
   canvas.width = WIDTH
@@ -75,7 +78,9 @@ function drawCard(canvas: HTMLCanvasElement, { analytics, language, profile, tog
     ['一共说了', formatNumber(analytics.totalMessages), '条消息'],
     ['有聊天的日子', formatNumber(analytics.activeDays), '天'],
     ['最长连续聊天', formatNumber(analytics.longestStreak.days), '天'],
-    ['回复中位时长', formatMinutes((analytics.replyMedian.me + analytics.replyMedian.partner) / 2), ''],
+    callSeconds > 0
+      ? ['一共通话', formatDuration(callSeconds), '']
+      : ['回复中位时长', formatMinutes((analytics.replyMedian.me + analytics.replyMedian.partner) / 2), ''],
   ]
   const cardWidth = (WIDTH - pad * 2 - 28) / 2
   stats.forEach(([label, value, unit], index) => {

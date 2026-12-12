@@ -1,5 +1,7 @@
 import type { ChatAnalytics, Profile } from '../types'
 import { formatMinutes, formatNumber } from './format'
+import { formatDuration } from './media'
+import type { Companion } from './trends'
 
 export interface Insight {
   id: string
@@ -9,7 +11,12 @@ export interface Insight {
 }
 
 /** Turns the raw numbers into a handful of plain-language observations. */
-export function buildInsights(analytics: ChatAnalytics, profile: Profile, previousTotal: number | null): Insight[] {
+export function buildInsights(
+  analytics: ChatAnalytics,
+  profile: Profile,
+  previousTotal: number | null,
+  companion?: Companion,
+): Insight[] {
   const insights: Insight[] = []
   const { myName, partnerName } = profile
   if (!analytics.totalMessages) return insights
@@ -36,6 +43,16 @@ export function buildInsights(analytics: ChatAnalytics, profile: Profile, previo
       tone: 'coral',
       title: ratio < 1.25 ? '回复速度很同步' : `${faster} 回得更快`,
       body: `回复的中位时长：${myName} ${formatMinutes(me)}，${partnerName} ${formatMinutes(partner)}。`,
+    })
+  }
+
+  if (companion && companion.callSeconds > 0) {
+    const videoShare = Math.round((companion.videoCallSeconds / companion.callSeconds) * 100)
+    insights.push({
+      id: 'call',
+      tone: 'lilac',
+      title: `平均每周通话 ${formatDuration(companion.callSecondsPerWeek)}`,
+      body: `从第一通电话算起：接通 ${formatNumber(companion.connectedCalls)} 次，一共 ${formatDuration(companion.callSeconds)}，其中视频通话占 ${videoShare}%。`,
     })
   }
 
@@ -84,5 +101,5 @@ export function buildInsights(analytics: ChatAnalytics, profile: Profile, previo
     }
   }
 
-  return insights.slice(0, 5)
+  return insights.slice(0, 6)
 }

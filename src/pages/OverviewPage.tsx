@@ -2,9 +2,11 @@ import {
   ArrowUpRight,
   Clock3,
   Heart,
+  HeartHandshake,
   Lightbulb,
   MessageCircle,
   Moon,
+  PhoneCall,
   Send,
   Sparkles,
   Sunrise,
@@ -20,12 +22,21 @@ import { COLORS, EmptyState, MetricCard, PanelHeading, RingChart, Segmented, Spl
 import { aggregateTrend, suggestGranularity, type Granularity } from '../lib/analytics'
 import { formatDelta, formatMinutes, formatNumber, formatShortDate } from '../lib/format'
 import type { Insight } from '../lib/insights'
+import { formatDuration } from '../lib/media'
+import type { Companion } from '../lib/trends'
 import { weekdayLabel } from '../lib/time'
 import type { ChatAnalytics, Profile } from '../types'
 
 type ChartMode = 'both' | 'me' | 'partner'
 
-const insightIcons = { starter: Users, reply: Zap, hour: Clock3, late: Moon, streak: Sparkles, trend: TrendingUp }
+const insightIcons = { starter: Users, reply: Zap, call: PhoneCall, hour: Clock3, late: Moon, streak: Sparkles, trend: TrendingUp }
+
+const companionParts: Array<{ key: keyof Companion; label: string; tone: string }> = [
+  { key: 'chatSeconds', label: '文字聊天', tone: 'chat' },
+  { key: 'voiceCallSeconds', label: '语音通话', tone: 'voice-call' },
+  { key: 'videoCallSeconds', label: '视频通话', tone: 'video-call' },
+  { key: 'voiceMessageSeconds', label: '语音消息', tone: 'voice-message' },
+]
 
 export default function OverviewPage({
   analytics,
@@ -34,7 +45,9 @@ export default function OverviewPage({
   insights,
   controls,
   togetherDays,
+  companion,
   onOpenReplay,
+  onPlayStory,
 }: {
   analytics: ChatAnalytics
   previous: { total: number; averagePerDay: number } | null
@@ -43,7 +56,10 @@ export default function OverviewPage({
   controls: ReactNode
   /** Days since the anniversary (or the first message); shown in the banner. */
   togetherDays?: number
+  /** Time spent on each other: typing, voice messages and calls. */
+  companion?: Companion
   onOpenReplay: (target: { messageId?: string; date?: string }) => void
+  onPlayStory?: () => void
 }) {
   const { myName, partnerName } = profile
   const [chartMode, setChartMode] = useState<ChartMode>('both')
@@ -64,7 +80,9 @@ export default function OverviewPage({
         totalMessages={analytics.totalMessages}
         activeDays={analytics.activeDays}
         togetherDays={togetherDays}
+        callSeconds={companion?.callSeconds}
         controls={controls}
+        onPlayStory={analytics.totalMessages ? onPlayStory : undefined}
       />
 
       <section className="metric-grid" aria-label="关键指标">
@@ -99,6 +117,45 @@ export default function OverviewPage({
           context={<>{myName} {formatMinutes(analytics.replyMedian.me)} · {partnerName} {formatMinutes(analytics.replyMedian.partner)}</>}
         />
       </section>
+
+      {companion && companion.totalSeconds > 0 ? (
+        <section className="panel companion-panel" aria-label="陪伴时间">
+          <div className="companion-main">
+            <div className="panel-eyebrow"><HeartHandshake size={12} aria-hidden="true" /> 陪伴时间</div>
+            <strong><AnimatedNumber value={companion.totalSeconds} format={formatDuration} /></strong>
+            <p>
+              把打字、语音和通话加在一起，你们在这段时间里陪了对方这么久；
+              平均每个聊天的日子 <b>{formatDuration(companion.perActiveDaySeconds)}</b>。
+            </p>
+          </div>
+          <div className="companion-breakdown">
+            <div className="companion-bar" aria-hidden="true">
+              {companionParts.map(({ key, tone }) => {
+                const seconds = companion[key] as number
+                return seconds > 0 ? <span key={key} className={`companion-seg ${tone}`} style={{ flexGrow: seconds }} /> : null
+              })}
+            </div>
+            <ul className="companion-legend">
+              {companionParts.map(({ key, label, tone }) => {
+                const seconds = companion[key] as number
+                return seconds > 0 ? (
+                  <li key={key}>
+                    <i className={`companion-seg ${tone}`} />
+                    <span>{label}</span>
+                    <strong>{formatDuration(seconds)}</strong>
+                    <em>{Math.round((seconds / companion.totalSeconds) * 100)}%</em>
+                  </li>
+                ) : null
+              })}
+            </ul>
+            <span className="companion-note">
+              {companion.hasDurations
+                ? '文字聊天的算法：有消息往来的每一分钟，算一分钟'
+                : '这份档案没有通话和语音的时长，这里只算了文字聊天；从本机微信提取可补全'}
+            </span>
+          </div>
+        </section>
+      ) : null}
 
       <section className="overview-grid">
         <article className="panel trend-panel" id="trend-panel">
