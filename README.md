@@ -1,8 +1,41 @@
-# 聊天档案 · 可视化分析
+# WeChat Love Story · 关系档案
 
-把两个人的聊天记录（如微信导出）读成一份可视化的关系档案：消息趋势、互动节奏、语言习惯、关键时刻，以及可回放的聊天时间线。
+> 把你和 TA 的微信聊天，变成一份可视化的恋爱档案。**纯本地运行，聊天记录不上传。**
 
-所有解析与分析都在本机完成，聊天记录不会上传到任何服务器。
+![消息总览](docs/screenshots/overview.jpg)
+
+你们一共说了多少句话？谁更常先开口，谁回得更快？第一次说「想你」是哪一天？一共打了多少小时电话？
+WeChat Love Story 读取两个人的聊天记录，把这些答案做成图表、时间线和一张可以分享的纪念卡片。
+
+## 亮点
+
+- **一键读取本机微信**：自动解密微信 4.x 数据库并列出联系人，选一个人即可生成档案，不需要任何第三方导出工具
+- **不只是文字**：通话时长与次数、语音 / 视频通话占比、语音消息长度、照片与视频的分享节奏都能分析
+- **读得懂的结论**：谁更主动、回复有多快、最黏的时段、连续聊了多少天，自动写成一句句人话
+- **关键时刻时间线**：第一句话、第一次说晚安、第 520 条消息、最长的一通电话……点击即可回到当时的聊天
+- **可以分享给 TA**：一条命令生成离线网页（双击即开、交互完整）和排版一致的 PDF 报告
+- **隐私优先**：解析、统计、存储都在你自己的电脑上；应用不向任何服务器发送聊天内容
+
+| 互动节奏 | 语言线索 | 关键时刻 |
+| --- | --- | --- |
+| ![互动节奏](docs/screenshots/rhythm.jpg) | ![语言线索](docs/screenshots/language.jpg) | ![关键时刻](docs/screenshots/moments.jpg) |
+
+<sub>截图均为内置的虚构演示数据。</sub>
+
+## 快速开始
+
+需要 Node.js 18 或更高版本；使用微信一键提取需要 Node.js 24 或更高版本（依赖内置的 `node:sqlite` 与 zstd）。
+
+```bash
+git clone https://github.com/FortuneBush/wechat-love-story.git
+cd wechat-love-story
+npm install
+npm run dev       # 启动后打开终端里显示的地址
+```
+
+第一次打开会看到内置的演示数据，可以先随便逛逛。想看自己的聊天：进入「导入聊天」，从本机微信一键提取，或拖入导出的 TXT / CSV / JSON 文件。
+
+其他命令：`npm run build`（类型检查并构建到 `dist/`）、`npm run preview`（本地预览构建结果）、`npm run snapshot`（生成离线网页与 PDF）、`npm run set-default`（设置本机默认档案）。
 
 ## 功能
 
@@ -121,17 +154,6 @@ npm run snapshot -- --input "D:/Program Files/JunHaiChatExport/dist/chat_某某.
 
 发送者身份优先由 `IsSender` / `isMe` 字段判断；没有时会根据「我 / 对方 / 女朋友」等称呼推断，导入后也可以手动校对。微信消息类型码（图片、语音、视频、表情、链接、系统消息）会被自动识别。
 
-## 快速开始
-
-需要 Node.js 18 或更高版本；使用微信一键提取需要 Node.js 24 或更高版本（依赖内置的 `node:sqlite` 与 zstd）。
-
-```bash
-npm install
-npm run dev       # 启动开发服务器
-npm run build     # 类型检查并构建到 dist/
-npm run preview   # 本地预览构建结果
-```
-
 ## 技术栈
 
 - React 18 + TypeScript
@@ -151,21 +173,28 @@ src/
 │   ├── importer.ts       # TXT / CSV / JSON 解析与格式识别
 │   ├── analytics.ts      # 统计指标与分词
 │   ├── insights.ts       # 关系信号与关键时刻
+│   ├── media.ts          # 通话、语音消息、照片与视频的解析和统计
+│   ├── snapshot.ts       # 离线快照与本机默认档案的数据格式
 │   ├── storage.ts        # IndexedDB / localStorage 持久化与文件下载
 │   ├── wechatBridge.ts   # 调用本机微信提取接口
 │   ├── time.ts           # 日期时间解析
 │   └── format.ts         # 数字与文本格式化
 ├── data/demo.ts          # 示例数据
+├── motion.css            # 动效与渲染层（打印和「减少动态效果」时自动关闭）
 └── types.ts              # 共享类型定义
 server/
 ├── wechatKeyScan.ps1     # 从运行中的微信进程内存提取数据库密钥（salt 作已知明文还原混淆垫）
 ├── wechatDecryptor.ts    # 密钥管理、自动取密钥、页式 AES 解密：把 db_storage 解密到本地缓存
-└── wechatExtractor.ts    # Vite 插件：解密/读取微信数据库，提供 /api/wechat 本机接口
+├── wechatExtractor.ts    # Vite 插件：解密/读取微信数据库，提供 /api/wechat 本机接口
+└── defaultArchive.ts     # Vite 插件：提供本机默认档案 /api/default-archive
+scripts/
+└── snapshot.mjs          # 生成离线网页快照、PDF 报告和本机默认档案
 ```
 
 ## 数据与隐私
 
 - 导入的聊天记录保存在浏览器的 IndexedDB 中，称呼与纪念日等设置保存在 localStorage 中
 - 应用不会发起任何网络请求上传数据。微信一键提取只请求本机开发服务器上的 `/api/wechat` 接口；该接口拒绝来自其他网站的跨站请求
-- 数据库密钥与解密缓存都保存在本机用户目录 `~/.visual-chat-analysis/`，不进入仓库，也不会上传
+- 数据库密钥与解密缓存都保存在本机用户目录 `~/.visual-chat-analysis/`（沿用项目的旧名字，改名后保持不变，以免丢失已保存的密钥），不进入仓库，也不会上传
+- 默认档案（`local/`）和分享用的快照、PDF（`exports/`）包含聊天内容，已被 git 忽略
 - 可在「设置 → 本地档案」中删除已保存的数据（不影响原始导出文件）

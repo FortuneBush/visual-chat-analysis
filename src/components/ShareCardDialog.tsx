@@ -65,7 +65,7 @@ function drawCard(canvas: HTMLCanvasElement, { analytics, language, profile, tog
   blob(80, 1320, 560, 'rgba(39,116,105,0.16)')
 
   const pad = 84
-  text(ctx, '关系档案 · VISUAL CHAT ANALYSIS', pad, 132, 24, palette.teal, 700)
+  text(ctx, '关系档案 · WECHAT LOVE STORY', pad, 132, 24, palette.teal, 700)
   text(ctx, `${profile.myName} & ${profile.partnerName}`, pad, 236, 84, palette.ink, 800)
   text(ctx, profile.anniversary ? `在一起的第 ${formatNumber(togetherDays)} 天` : `认识的第 ${formatNumber(togetherDays)} 天`, pad, 300, 36, palette.coral, 700)
   text(ctx, `${analytics.rangeStart.replace(/-/g, '.')} — ${analytics.rangeEnd.replace(/-/g, '.')}`, pad, 350, 26, palette.muted, 500)

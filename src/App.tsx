@@ -526,7 +526,7 @@ function App() {
           </div>
           <div>
             <div className="brand-name">关系档案</div>
-            <div className="brand-caption">VISUAL CHAT ANALYSIS</div>
+            <div className="brand-caption">WECHAT LOVE STORY</div>
           </div>
         </div>
 

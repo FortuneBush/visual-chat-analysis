@@ -65,7 +65,7 @@ export default function PrintReport({
     <div className="print-report">
       <section className="print-cover">
         <div className="print-cover-mark"><Heart size={26} fill="currentColor" aria-hidden="true" /></div>
-        <div className="eyebrow">关系档案 · VISUAL CHAT ANALYSIS</div>
+        <div className="eyebrow">关系档案 · WECHAT LOVE STORY</div>
         <h1>{profile.myName} & {profile.partnerName}</h1>
         <p className="print-cover-sub">{isPartial ? '我们的聊天档案 · 阶段报告' : '我们的聊天档案'}</p>
         <dl className="print-cover-facts">
